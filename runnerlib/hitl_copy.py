@@ -10,10 +10,11 @@ hitl goes in behind review-surface, first as a copy nobody sees. So:
   hands over the notes; this module only sends hitl the same things.
 - A hitl failure never blocks the runner. Calls run on one background worker,
   each with a timeout, and every failure is a log line and nothing else.
-- It is on only where a hitl server is running: a socket at
-  `<data_dir>/hitl/hitl.sock`, served by `<data_dir>/hitl/hitl` (amber's
-  `cadre-amber-hitl` unit). No socket, no copy, so an instance without hitl
-  behaves exactly as before.
+- It is on only where the config says so: `[hitl] enabled = true` (driver,
+  29 Nov: a setting you can read, not a socket you have to look for). The
+  server it talks to is at `[hitl] socket`, by default
+  `<data_dir>/hitl/hitl.sock` (amber's `cadre-amber-hitl` unit). Switched on
+  but not serving, each miss is logged; switched off, nothing happens at all.
 
 A page's hitl id is its file name without `.html`; hitl numbers the rounds
 itself, and a batch of notes lands on the page's newest round there
@@ -43,22 +44,28 @@ def home(cfg) -> Path:
     return Path(cfg.data_dir) / "hitl"
 
 
+def _setting(cfg, key: str):
+    return (getattr(cfg, "hitl", None) or {}).get(key)
+
+
 def socket(cfg) -> Path:
-    return home(cfg) / "hitl.sock"
+    own = _setting(cfg, "socket")
+    return Path(os.path.expanduser(own)) if own else home(cfg) / "hitl.sock"
 
 
 def enabled(cfg) -> bool:
-    return socket(cfg).is_socket()
+    return bool(_setting(cfg, "enabled"))
 
 
 def _skip(cfg, what: str, log) -> bool:
-    """True when there is no copy to make. Where hitl is installed but not
-    serving (its socket goes when the unit stops), the miss is logged, so an
-    outage shows which rounds and notes hitl does not have."""
-    if enabled(cfg):
+    """True when there is no copy to make. Switched on but not serving (its
+    socket goes when the unit stops), the miss is logged, so an outage shows
+    which rounds and notes hitl does not have."""
+    if not enabled(cfg):
+        return True
+    if socket(cfg).is_socket():
         return False
-    if (home(cfg) / "hitl").is_file():
-        log(f"hitl copy: {what} not stored: hitl is not running ({socket(cfg)} is missing)")
+    log(f"hitl copy: {what} not stored: hitl is not running ({socket(cfg)} is missing)")
     return True
 
 
@@ -67,6 +74,8 @@ def page_id(path) -> str:
 
 
 def _bin(cfg) -> str:
+    if _setting(cfg, "bin"):
+        return os.path.expanduser(_setting(cfg, "bin"))
     own = home(cfg) / "hitl"
     return str(own) if own.is_file() else "hitl"
 

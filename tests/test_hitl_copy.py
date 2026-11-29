@@ -16,6 +16,14 @@ import pytest
 from runnerlib import hitl_copy, surface
 from tests.test_dialogue_actions import FakeCfg, FakeReg, jsonl_board, note, poll_json, scratch
 
+class OnCfg(FakeCfg):
+    """A config with `[hitl] enabled = true` and the default paths."""
+
+    def __init__(self, d, **hitl):
+        super().__init__(d)
+        self.hitl = {"enabled": True, "socket": "", "bin": "", **hitl}
+
+
 HITL = Path(os.environ.get("HITL_BIN") or Path.home() / "Projects/hitl/target/release/hitl")
 
 
@@ -53,29 +61,42 @@ def test_review_surface_prompts_become_hitl_annotations_and_keep_everything():
     assert got[0]["data"]["section"] == "Intro"
 
 
-def test_with_no_hitl_server_nothing_is_copied_and_nothing_breaks():
+def test_switched_off_nothing_is_copied_even_with_hitl_running():
     d = scratch()
-    page = d / "task-task-demo.html"
-    page.write_text("<p>hi</p>")
-    said = []
+    proc = hitl_server(d) if HITL.is_file() else None
+    try:
+        page = d / "task-task-demo.html"
+        page.write_text("<p>hi</p>")
+        said = []
 
-    hitl_copy.publish(FakeCfg(d), page, said.append, owner="cadre")
-    hitl_copy.annotate(FakeCfg(d), page, [{"prompt": "x"}], said.append)
-    hitl_copy.wait()
+        for cfg in (FakeCfg(d), OnCfg(d, enabled=False)):
+            hitl_copy.publish(cfg, page, said.append, owner="cadre")
+            hitl_copy.annotate(cfg, page, [{"prompt": "x"}], said.append)
+        hitl_copy.wait()
+    finally:
+        if proc:
+            proc.terminate()
+            proc.wait()
 
     assert said == []
 
 
-def test_a_hitl_that_is_installed_but_stopped_is_a_log_line_per_miss():
+def test_the_socket_and_binary_can_be_named_in_the_config():
     d = scratch()
-    (d / "hitl").mkdir()
-    (d / "hitl" / "hitl").write_text("")
+    cfg = OnCfg(d, socket="/elsewhere/h.sock", bin="/opt/hitl")
+
+    assert hitl_copy.socket(cfg) == Path("/elsewhere/h.sock")
+    assert hitl_copy._bin(cfg) == "/opt/hitl"
+
+
+def test_switched_on_but_stopped_is_a_log_line_per_miss():
+    d = scratch()
     page = d / "task-task-demo.html"
     page.write_text("<p>hi</p>")
     said = []
 
-    hitl_copy.publish(FakeCfg(d), page, said.append, owner="cadre")
-    hitl_copy.annotate(FakeCfg(d), page, [{"prompt": "x"}], said.append)
+    hitl_copy.publish(OnCfg(d), page, said.append, owner="cadre")
+    hitl_copy.annotate(OnCfg(d), page, [{"prompt": "x"}], said.append)
 
     assert [s.split(": hitl")[0] for s in said] == [
         "hitl copy: round of task-task-demo not stored",
@@ -95,7 +116,7 @@ def test_a_hitl_that_fails_is_a_log_line_not_an_error():
     page.write_text("<p>hi</p>")
     said = []
 
-    hitl_copy.publish(FakeCfg(d), page, said.append, owner="cadre")
+    hitl_copy.publish(OnCfg(d), page, said.append, owner="cadre")
     hitl_copy.wait()
 
     assert said == ["hitl copy: round of task-task-demo not stored (exit 7): broken"]
@@ -107,7 +128,7 @@ def test_a_round_and_the_notes_on_it_are_stored_in_hitl():
     d, work = scratch(), scratch()
     proc = hitl_server(d)
     try:
-        cfg, reg = FakeCfg(d), FakeReg()
+        cfg, reg = OnCfg(d), FakeReg()
         page = d / "task-task-demo.html"
         page.write_text("<main><h1>Round one</h1></main>")
         meta = {"kind": "task", "task": "task-demo", "cwd": str(work), "open": True}
