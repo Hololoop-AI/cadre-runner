@@ -21,7 +21,10 @@ import { useServer } from './server';
 import './view.css';
 import { UpLink } from './Back';
 import { Bell } from './Bell';
+import { useFramedPage } from './framedPage';
 import { usePageBell } from './PageBell';
+import { usePageReport } from './PageReport';
+import { usePageViewport } from './PageViewport';
 
 const SESSION = '/session/';
 
@@ -33,7 +36,13 @@ export function ViewScreen({ pageKey }: { pageKey: string }) {
   const [frameTitle, setFrameTitle] = useState('');
   const [notice] = useState(() => noticeOf(window.location.href));
   const frame = useRef<HTMLIFrameElement>(null);
-  const pageBell = usePageBell(frame);
+  // the one conversation with the page: its hello, then the bell, bug reports and the visible screen
+  const page = useFramedPage(frame);
+  const pageBell = usePageBell(page, frame);
+  // the page's own bug button: reports from it go where the fleet's go
+  usePageReport(page, frame, data?.cadre || '');
+  // where the screen ends, so the page keeps its boxes above an iPhone's keyboard
+  usePageViewport(page, frame);
   const title = frameTitle || (key === pageKey ? data?.title : '') || '';
 
   useEffect(() => {

@@ -37,7 +37,7 @@ export function Header({ weekUsd, live, snapshot, onNewWork, switcher, menu, gro
       {links && <><a href={boardHref}>{boardLabel}</a><a href="/cards">cards</a><a href="/runs">every run</a></>}
       <span id="live" className={live === 'connecting' ? 'live' : `live ${live}`}
         title={live === 'connecting' ? `snapshot ${snapshot || '—'}` : title}>{text}</span>
-      <button type="button" className="primary" id="newworkbtn" onClick={onNewWork}>+ New work</button>
+      <button type="button" className="primary" id="newworkbtn" onClick={onNewWork}>+<span className="nwlabel"> New work</span></button>
     </TopBar>
   );
 }

@@ -100,8 +100,10 @@ body.home.cadre .wrap{max-width:1480px}
 @media (max-width:1100px){.cgrid{grid-template-columns:minmax(0,1fr)}.cnext{position:static}}
 
 /* the phone's one menu button */
-body.home header button.cmenu{padding:3px 11px;border:1px solid var(--border);border-radius:999px;
- background:var(--card-2);color:var(--fg);font-size:15px;line-height:20px}
+body.home header button.cmenu{display:grid;place-items:center;box-sizing:border-box;width:34px;height:34px;padding:0;
+ border:1px solid var(--border);border-radius:9px;background:transparent;color:var(--label);line-height:0;align-self:center}
+body.home header button.cmenu svg{display:block}
+body.home header button.cmenu[aria-expanded=true]{color:var(--fg);border-color:var(--muted)}
 .cdrawer{margin:0 0 14px;padding:10px 12px;background:var(--sunk);border:1px solid var(--border);border-radius:12px}
 .cdrawer h3{margin:14px 0 6px;font-size:.68rem;text-transform:uppercase;letter-spacing:.09em;color:var(--label)}
 .cdrawer h3:first-child{margin-top:0}
@@ -131,10 +133,11 @@ body.home header button.cmenu{padding:3px 11px;border:1px solid var(--border);bo
 }
 @media (max-width:640px){
  .pages-wide{display:none}
- /* the phone's header: title, menu, New work */
+ /* the phone's header: the menu at the far left, as phone menus go, then the title; New work,
+    and the bell at the right end */
  body.home.cadre header a:not(:first-of-type),body.home.cadre header .live{display:none}
- body.home header:has(button.cmenu) h1{flex-basis:auto}
- body.home header button.cmenu{margin-right:auto}
+ body.home header:has(button.cmenu) h1{flex-basis:auto;margin-right:auto}
+ body.home header button.cmenu{order:-1}
  /* every dropdown takes the full width on a phone, except the home item
     amount (it sits inside a sentence) and the header's machine switcher */
  select:not(#limit):not(#machine){display:block;width:100%;max-width:none;box-sizing:border-box;flex:1 1 100%}
@@ -221,3 +224,18 @@ nav.groups{view-transition-name:cadre-rail}
  /* the row clips below itself (overflow-y hidden), so the open tab's underline sits just inside it */
  .ptabs .tabline{bottom:0}
 }
+/* a phone: + New work shows only its +, so the bar keeps the bug button and the bell on one line;
+   the words stay for screen readers */
+@media (max-width:430px){
+ #newworkbtn .nwlabel{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+ #newworkbtn{min-width:34px;padding-left:10px;padding-right:10px}
+}
+/* a phone: New work sits in the part of the screen that shows (visibleArea.ts), so on an iPhone,
+   where the keyboard covers the page instead of resizing it, Start stays above the keyboard */
+@media (max-width:640px){
+ dialog#newwork{position:fixed;top:calc(var(--vv-top,0px) + 12px);margin:0 auto;
+  max-height:calc(var(--vv-height,100dvh) - 24px)}
+}
+/* phones: text keeps the size it was given. iOS otherwise enlarges text after a rotation, and
+   zooms in on a text field under 16 px and stays zoomed (noFocusZoomOnIos in visibleArea.ts) */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}

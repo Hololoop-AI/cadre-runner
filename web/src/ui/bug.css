@@ -1,0 +1,76 @@
+/* Report a bug: the button beside the bell, and the panel that opens under it. One colour, #d28a37,
+   with no glow; the panel is built like the bell's list (card background, 12 px corners, a soft
+   shadow) so the two read as one family. `.fbug .x` outranks the fleet's `body.home button`. */
+:root{--bug:#d28a37}
+.fbug{position:relative;display:inline-flex;align-self:center;flex-shrink:0;margin-left:auto}
+.fbug + .fbell{margin-left:2px} /* with the header's 12 px gap: 14 px, as between a review page's bar buttons */
+.fbug .fbug-button{display:grid;place-items:center;box-sizing:border-box;width:34px;height:34px;padding:0;margin:0;
+ border:1px solid var(--border);border-radius:9px;background:transparent;color:var(--label);cursor:pointer;line-height:0}
+.fbug .fbug-button svg{display:block}
+.fbug .fbug-button:hover,.fbug .fbug-button[aria-expanded=true]{border-color:color-mix(in srgb,var(--bug) 55%,transparent);
+ background:color-mix(in srgb,var(--bug) 12%,transparent);color:var(--bug)}
+.fbug .fbug-panel{position:absolute;top:42px;right:0;z-index:70;width:min(380px,calc(100vw - 24px));box-sizing:border-box;
+ max-height:var(--fbug-room,min(80vh,560px));overflow:auto;overscroll-behavior:contain;padding:12px 14px 14px;
+ border:1px solid color-mix(in srgb,var(--bug) 40%,var(--border));border-radius:12px;background:var(--card);
+ box-shadow:0 8px 28px rgba(0,0,0,.45);text-align:left;font:13px/1.45 var(--sans);color:var(--fg)}
+.fbug .fbug-head{display:flex;align-items:center;gap:8px;margin:0 0 10px}
+.fbug .fbug-mark{display:inline-grid;color:var(--bug)}
+.fbug .fbug-head h3{flex:1;margin:0;font:600 14px/1.2 var(--sans);color:var(--fg)}
+.fbug .fbug-close{display:grid;place-items:center;width:26px;height:26px;padding:0;margin:0 -4px 0 0;border:1px solid transparent;
+ border-radius:7px;background:transparent;color:var(--muted);cursor:pointer}
+.fbug .fbug-close:hover{border-color:var(--border);color:var(--fg)}
+.fbug textarea{display:block;width:100%;box-sizing:border-box;min-height:76px;resize:vertical;margin:0;padding:8px 10px;
+ font:inherit;color:var(--fg);background:var(--card-2);border:1px solid var(--border);border-radius:8px}
+.fbug textarea:focus{outline:none;border-color:color-mix(in srgb,var(--bug) 60%,var(--border))}
+.fbug .fbug-where{margin:6px 2px 0;font-size:11px;color:var(--label)}
+.fbug .fbug-choice{margin:12px 0 0;padding:0;border:0;min-width:0}
+.fbug .fbug-choice-unused{padding:0;margin:0 0 6px;font:700 9px/1.2 var(--sans);letter-spacing:.08em;
+ text-transform:uppercase;color:var(--muted)}
+.fbug .fbug-pills{display:inline-flex;gap:0;border:1px solid var(--border);border-radius:8px;overflow:hidden}
+.fbug .fbug-pills label{position:relative;padding:5px 12px;cursor:pointer;font-size:12.5px;color:var(--fg);
+ border-left:1px solid var(--border)}
+.fbug .fbug-pills label:first-child{border-left:0}
+.fbug .fbug-pills label:hover{background:color-mix(in srgb,var(--fg) 6%,transparent)}
+.fbug .fbug-pills label.on{background:color-mix(in srgb,var(--bug) 14%,transparent);color:var(--bug);font-weight:600}
+.fbug .fbug-pills input{position:absolute;opacity:0;pointer-events:none}
+.fbug .fbug-pills label:has(input:focus-visible){outline:2px solid var(--bug);outline-offset:-2px}
+.fbug .fbug-says{min-height:1.4em;margin:5px 2px 0;font-size:11px;color:var(--label)}
+.fbug .fbug-picture{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px 0 0;font-size:12.5px}
+.fbug .fbug-picture label{display:inline-flex;align-items:center;gap:8px;cursor:pointer}
+.fbug .fbug-picture input{margin:0;accent-color:var(--bug)}
+.fbug .fbug-picture img,.fbug .fbug-shot{width:72px;height:45px;border:1px solid var(--border);border-radius:5px;object-fit:cover;object-position:top}
+.fbug .fbug-shot{display:grid;place-items:center;font-size:10px;color:var(--muted)}
+.fbug .fbug-picture.off img{opacity:.35}
+.fbug .fbug-error{margin:10px 0 0;font-size:12px;color:var(--fg);border-left:2px solid var(--bug);padding-left:8px}
+.fbug .fbug-foot{display:flex;align-items:center;justify-content:flex-end;gap:10px;margin:12px 0 0}
+.fbug .fbug-hint{flex:1;font-size:11px;color:var(--muted)}
+.fbug .fbug-send{padding:6px 14px;margin:0;font:600 13px/1.4 var(--sans);border-radius:8px;cursor:pointer;
+ border:1px solid var(--bug);background:color-mix(in srgb,var(--bug) 14%,transparent);color:var(--bug)}
+.fbug .fbug-send:hover:not(:disabled){background:color-mix(in srgb,var(--bug) 22%,transparent)}
+.fbug .fbug-send:disabled{opacity:.45;cursor:default}
+.fbug .fbug-done p{margin:0}
+.fbug .fbug-quiet{padding:6px 12px;margin:0;font:inherit;border:1px solid var(--border);border-radius:8px;background:transparent;
+ color:var(--fg);cursor:pointer}
+.fbug .fbug-link{padding:6px 12px;border:1px solid var(--border);border-radius:8px;color:var(--fg);text-decoration:none;font-size:13px}
+.fbug .fbug-link:hover,.fbug .fbug-quiet:hover{border-color:var(--muted)}
+/* a phone: the panel spans the screen under the bar, as before, and ends above the keyboard */
+@media (max-width:640px){
+ .fbug{position:static}
+ .fbug .fbug-panel{position:fixed;top:64px;left:12px;right:12px;width:auto}
+}
+.fbug .fbug-done{position:relative;padding-bottom:10px;overflow:hidden}
+.fbug .fbug-title{margin:4px 0 0;font-size:12px;color:var(--label)}
+.fbug a.fbug-send{display:inline-block;text-decoration:none}
+/* the confirmation's clock: a thin bar that empties over DONE_MS, paused while it is held */
+.fbug .fbug-clock{position:absolute;left:0;right:0;bottom:0;height:2px;border-radius:2px;
+ background:color-mix(in srgb,var(--bug) 60%,transparent);transform-origin:left;animation:fbug-clock 8s linear forwards;
+ translate:0 0;transition:translate .18s ease}
+/* held: the bar slides down out of sight, its clock paused, and slides back when let go */
+.fbug .fbug-done.held .fbug-clock{animation-play-state:paused;translate:0 100%}
+@media (prefers-reduced-motion:reduce){.fbug .fbug-clock{transition:none}.fbug .fbug-done.held .fbug-clock{translate:0 0}}
+@keyframes fbug-clock{from{transform:scaleX(1)}to{transform:scaleX(0)}}
+/* the panel sits in the fleet's header, whose links and buttons turn the theme's accent on hover:
+   in the panel, text keeps its own colour */
+.fbug .fbug-panel a.fbug-send,.fbug .fbug-panel a.fbug-send:hover,.fbug .fbug-panel button.fbug-send:hover:not(:disabled){color:var(--bug)}
+.fbug .fbug-panel button.fbug-quiet,.fbug .fbug-panel button.fbug-quiet:hover{color:var(--fg)}
+.fbug .fbug-panel button.fbug-close:hover{color:var(--fg)}

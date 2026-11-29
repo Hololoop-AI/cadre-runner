@@ -116,6 +116,22 @@ def test_app_serves_its_routes_but_404s_a_missing_file_and_caches_hashed_assets(
         srv.server_close()
 
 
+def test_the_home_screen_manifest_is_served_as_one(monkeypatch, tmp_path):
+    """Added to a phone's home screen, Cadre opens as an app of its own; the phone reads
+    /app/manifest.webmanifest to know how, and wants it as a manifest."""
+    (tmp_path / "index.html").write_text("<!doctype html>app")
+    (tmp_path / "manifest.webmanifest").write_text('{"name": "Cadre", "display": "standalone"}')
+    monkeypatch.setattr(statusd, "APP_DIR", tmp_path)
+    srv, url = _serve()
+    try:
+        with urllib.request.urlopen(url + "/app/manifest.webmanifest", timeout=5) as r:
+            assert r.headers["Content-Type"] == "application/manifest+json"
+            assert json.loads(r.read())["display"] == "standalone"
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
 def test_a_configured_machines_page_may_read_and_post_here_and_no_other_origin(monkeypatch, tmp_path):
     """The React app switches between machines and talks to each directly
     (decided 2026-11-06), so a configured backend's origin gets CORS on the

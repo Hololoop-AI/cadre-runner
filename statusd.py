@@ -139,7 +139,7 @@ SEND_RE = re.compile(r"^/api/[^/]+/prompts$")
 HOP_HEADERS = {"connection", "keep-alive", "transfer-encoding", "host",
                "proxy-authenticate", "proxy-authorization", "te", "trailers",
                "upgrade"}
-TYPES = {".html": "text/html; charset=utf-8", ".json": "application/json",
+TYPES = {".html": "text/html; charset=utf-8", ".json": "application/json", ".webmanifest": "application/manifest+json",
          ".css": "text/css", ".js": "text/javascript", ".png": "image/png",
          ".svg": "image/svg+xml", ".ico": "image/x-icon", ".woff2": "font/woff2"}
 
@@ -152,6 +152,8 @@ ITEMS_PATH = "/items"
 # The kanban board (runnerlib/kanban.py): the Board screen, its form posts,
 # and its read.
 KANBAN_PATH = "/kanban"
+# a bug report from any fleet screen: a card on the board, and for "fix" a session on it
+BUGS_PATH = "/bugs"
 KANBAN_API_PATH = "/api/kanban"
 # rows on the fleet's "Recently returned" card, and all the API ships of them
 RECENT_LIMIT = 6
@@ -2252,14 +2254,21 @@ class Handler(BaseHTTPRequestHandler):
                        + (" (No study board here, so no answer comes back to this page.)"
                           if got.via == "direct" and form.get("from") else ""))
 
-    def _form(self) -> dict | None:
+    def _form(self, most: int = 0) -> dict | None:
         """A same-origin url-encoded POST body as {field: first value}, or
-        None after answering the request with an error."""
+        None after answering the request with an error. `most` raises the
+        size allowed (a bug report with its picture)."""
         if not self._same_origin():
             self.send_error(403, "cross-origin post")
             return None
-        length = int(self.headers.get("Content-Length") or 0)
-        if length > MAX_TASK_BYTES:
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = -1
+        if length < 0:
+            self.send_error(400, "bad length")
+            return None
+        if length > max(most, MAX_TASK_BYTES):
             self.send_error(413, "too large")
             return None
         raw = self.rfile.read(length).decode("utf-8", "replace") if length else ""
@@ -2342,14 +2351,15 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         return True
 
-    def _redirect(self, where: str, notice: str):
+    def _redirect(self, where: str, notice: str, facts: dict | None = None):
         """Where a form post lands, with what happened. A browser form gets a
         303 (so a refresh does not re-post); a client that asks for JSON (the
         React app) gets {notice, location} instead, so it need not follow the
         redirect and have the whole page rendered only to read the notice."""
         target = where + "?" + urllib.parse.urlencode({"notice": notice})
         if "application/json" in (self.headers.get("Accept") or ""):
-            self._send_json({"notice": notice, "location": target})
+            # `facts`: what a caller reads as data rather than out of the notice's words
+            self._send_json({"notice": notice, "location": target, **(facts or {})})
             return
         self.send_response(303)
         self.send_header("Location", target)
@@ -2438,6 +2448,41 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError as e:
             msg = f"Refused: {e}"
         self._redirect(KANBAN_PATH, msg)
+
+    def _bugs_post(self):
+        """POST /bugs: text, action=backlog|fix, and where it came from (cadre,
+        tab, screen, width, height, element). Files a card on the board
+        (runnerlib.bugs); "fix" also starts a session on it for the board's
+        owner. Lands on the card on the board, with what happened."""
+        from runnerlib import bugs as bugs_mod
+        # a picture travels base64-encoded and url-encoded: room for both on top of the words
+        form = self._form(most=bugs_mod.PICTURE_MAX * 2 + MAX_TASK_BYTES)
+        if form is None:
+            return
+        owner = str(kanban_mod.load(DATA_DIR).get("board") or "")
+
+        def start(text: str, card: str) -> str:
+            from runnerlib import tasks as tasks_mod
+            return tasks_mod.submit_task(_CFG, text, None, card=card,
+                                         **({"cadre": owner} if owner else {}))
+
+        where = {k: form.get(k, "") for k in bugs_mod.WHERE_FIELDS}
+        # a report from a review page names its session; the page server says which file that is,
+        # so a report can name only a page that is open, never any file
+        page_file = ""  # never the client's word: only what the page server says
+        if form.get("page_key"):
+            from runnerlib import notifications as notifications_mod
+            page_file = notifications_mod.session_file(surface_state_dir(), form["page_key"])
+        where["page"] = page_file
+        try:
+            done = bugs_mod.report(DATA_DIR, form.get("text", ""), form.get("action", ""), where, start,
+                                   picture=form.get("picture", ""), page_file=page_file)
+        except ValueError as e:
+            self._redirect(KANBAN_PATH, f"Refused: {e}", {"refused": True})
+            return
+        board = f"/c/{urllib.parse.quote(owner)}/kanban" if owner else KANBAN_PATH
+        self._redirect(board, done["notice"], {"card": done["card"], "column": done["column"],
+                                               "start_failed": done["start_failed"]})
 
     def _repair(self):
         """POST /repair: action=move (key, project) | replace (key, target —
@@ -2573,6 +2618,19 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == KANBAN_PATH and self.command == "POST":
             self._kanban_post()
+            return
+        if path == BUGS_PATH and self.command == "POST":
+            self._bugs_post()
+            return
+        if path.startswith(BUGS_PATH + "/") and self.command in ("GET", "HEAD"):
+            # a bug report's picture, kept beside the board
+            from runnerlib import bugs as bugs_mod
+            kept = bugs_mod.picture_path(DATA_DIR, path[len(BUGS_PATH) + 1:])
+            if kept is None:
+                self.send_error(404, "no such picture")
+                return
+            self._send_bytes(kept.read_bytes(), "image/jpeg" if kept.suffix == ".jpg" else "image/png",
+                             cache="private, max-age=86400", headers={"X-Content-Type-Options": "nosniff"})
             return
         if path == NOTIFICATIONS_API_PATH and self.command in ("GET", "HEAD"):
             self._send_json(notifications_mod.payload(surface_state_dir(), DATA_DIR))

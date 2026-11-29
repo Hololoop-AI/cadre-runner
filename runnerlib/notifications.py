@@ -130,6 +130,11 @@ def _thread_keys() -> frozenset:
 _SESSIONS_CACHE: dict = {}
 
 
+def session_file(state_dir: Path, key: str) -> str:
+    """The page file the page server holds for session `key`, or "" when it has none."""
+    return str((_sessions(state_dir).get(key) or {}).get("file") or "")
+
+
 def _sessions(state_dir: Path) -> dict:
     """The page server's sessions (state.json), key -> its record. The file is
     large and is rewritten in place, so it is read again only when it changed,

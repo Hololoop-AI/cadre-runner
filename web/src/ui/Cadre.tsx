@@ -36,6 +36,19 @@ import { TopBar } from './TopBar';
 export { cadreHref };
 
 /** The rail entry a rail id opens: Home is Holo (/), any cadre its own app. */
+// the phone's menu button: drawn, so the lines sit in the middle of the button (the ☰ and ✕
+// characters lean wherever the font puts them); same size and weight as the bell's
+const MENU_OPEN = (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
+    <path d="M5 7h14M5 12h14M5 17h14" />
+  </svg>
+);
+const MENU_CLOSE = (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
+    <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" />
+  </svg>
+);
+
 export function railPick(id: string) {
   // inside the app, like the tabs: no reload, so no flash between cadres
   goInApp(cadreHref(id));
@@ -160,7 +173,7 @@ export function CadreShell({ id, tab, fleet, children }: {
   const menu = (
     <button type="button" className="cmenu" aria-expanded={open} aria-controls="cdrawer"
       aria-label={`Menu: cadres, ${name}'s screens and settings`} onClick={() => setOpen((o) => !o)}>
-      {open ? '✕' : '☰'}
+      {open ? MENU_CLOSE : MENU_OPEN}
     </button>
   );
   const tabs = nav ? (

@@ -662,6 +662,39 @@
         }
       }
     },
+    "/bugs": {
+      "post": {
+        "x-tier": "app",
+        "summary": "Report a bug from a fleet screen: a card on the board owner's backlog, or (action=fix) a card in Doing with a session started on it. The notice names the card. A refused report is a 'Refused: ...' notice. A picture of the screen (picture=data:image/jpeg;base64,...) is kept beside the board and named on the card; GET /bugs/<card>.jpg serves it back as an image, outside this JSON contract.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/BugForm"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Landing"
+          },
+          "303": {
+            "$ref": "#/components/responses/Landed"
+          },
+          "403": {
+            "$ref": "#/components/responses/CrossOrigin"
+          },
+          "404": {
+            "$ref": "#/components/responses/UnknownAction"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          }
+        }
+      }
+    },
     "/api/deck": {
       "get": {
         "summary": "Learn's deck: due, in review, proposed, topics, and its study sessions (statusd.deck_payload)",
@@ -1731,6 +1764,22 @@
           "location": {
             "type": "string",
             "description": "<path>?notice=..., the page a browser post would land on"
+          },
+          "card": {
+            "type": "string",
+            "description": "POST /bugs only: the card the report made"
+          },
+          "column": {
+            "type": "string",
+            "description": "POST /bugs only: where the card is now: 'doing' when a fix started, else 'backlog'"
+          },
+          "refused": {
+            "type": "boolean",
+            "description": "POST /bugs only: the report was refused and nothing was filed; the notice says why"
+          },
+          "start_failed": {
+            "type": "boolean",
+            "description": "POST /bugs only: a fix was asked for and the card filed, but its session did not start"
           }
         }
       },
@@ -3084,6 +3133,46 @@
             "items": {
               "$ref": "#/components/schemas/Notification"
             }
+          }
+        }
+      },
+      "BugForm": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "action": {
+            "enum": [
+              "backlog",
+              "fix"
+            ]
+          },
+          "cadre": {
+            "type": "string"
+          },
+          "tab": {
+            "type": "string"
+          },
+          "screen": {
+            "type": "string"
+          },
+          "width": {
+            "type": "string"
+          },
+          "height": {
+            "type": "string"
+          },
+          "element": {
+            "type": "string"
+          },
+          "picture": {
+            "type": "string",
+            "description": "the screen as a data: URL, a JPEG or PNG of at most 3 MB"
+          },
+          "page_key": {
+            "type": "string",
+            "description": "a review page's session key: the report is about the page that session shows, which is copied as it is"
           }
         }
       }
