@@ -36,7 +36,7 @@ from html import escape
 from pathlib import Path
 from urllib.parse import quote
 
-from . import cadres, engine_seam, kanban, library, projects, seed_nodes, skillstore, wake
+from . import cadres, engine_seam, kanban, library, projects, rust_board, seed_nodes, skillstore, wake
 from .blackboard import Board
 from .nodes import Nodes, version_id
 from .registry import slugify
@@ -248,19 +248,27 @@ def submit_task(cfg, text: str, cwd=None, title=None, project=None, run=None,
         if other and other != owner:
             cadres.show_also(cfg.data_dir, task_id, other)
     seed(cfg.data_dir, cfg)
-    board = Board(engine_seam.board_path(cfg))
-    try:
-        board.write(NAMESPACE, TOPIC, key_for(task_id), "command",
-                    {"target": TARGET_REQUEST if node == NODE else TARGET_START,
-                     **({} if node == NODE else {"node": node}),
-                     "task": task_id, "story": task_id,
-                     "title": title, "task_text": text, "cwd": cwd,
-                     "iteration": "1", "cadre": owner,
-                     **({"project": proj["id"]} if proj else {}),
-                     **({"parent": parent} if parent else {}),
-                     **picked})
-    finally:
-        board.close()
+    payload = {"target": TARGET_REQUEST if node == NODE else TARGET_START,
+               **({} if node == NODE else {"node": node}),
+               "task": task_id, "story": task_id,
+               "title": title, "task_text": text, "cwd": cwd,
+               "iteration": "1", "cadre": owner,
+               **({"project": proj["id"]} if proj else {}),
+               **({"parent": parent} if parent else {}),
+               **picked}
+    if rust_board.enabled(cfg):
+        # The native ask: the command is the target, the rest is data; the
+        # node a task:start names is `agent`, as the native action reads it.
+        data = {k: v for k, v in payload.items() if k not in ("target", "cwd", "node")}
+        if node != NODE:
+            data["agent"] = node
+        rust_board.task_command(task_id, payload["target"], cwd, data)
+    else:
+        board = Board(engine_seam.board_path(cfg))
+        try:
+            board.write(NAMESPACE, TOPIC, key_for(task_id), "command", payload)
+        finally:
+            board.close()
     if card:
         try:
             kanban.apply(cfg.data_dir, "attach", card=card, item=task_id)
@@ -523,6 +531,17 @@ def write_feedback(cfg, reg, task_id: str, cwd: str, notes: list[dict],
         # The bumped round has to survive a restart between this write and the
         # spawn it triggers, or the next turn renders as the round before it.
         reg.save()
+    if rust_board.enabled(cfg):
+        # A page response: the driver's words are the answer, continue is the
+        # verdict, and the node that built the page is `agent`, which the
+        # native action resumes.
+        out = rust_board.page_answer(
+            str(page or rec.get("page") or default_page(cfg, task_id)), rust_board.CONTINUE, text,
+            {"round": str(read), "agent": rec.get("node") or NODE, "task": task_id,
+             "cwd": cwd or rec.get("cwd") or "", "iteration": str(rec["iteration"]),
+             "surface_prev": str(kept) if kept else "", "closing": "1" if closing else ""})
+        wake.notify(cfg, "command")
+        return out
     # The feedback goes BACK through the node that built the page, whichever
     # one that is: `node` names it, and the one feedback action starts it.
     return _command(cfg, task_id,
@@ -541,13 +560,23 @@ def write_feedback(cfg, reg, task_id: str, cwd: str, notes: list[dict],
                      **({"closing": "1"} if closing else {})})
 
 
-def write_verdict(cfg, task_id: str, verdict: str) -> dict:
+def write_verdict(cfg, task_id: str, verdict: str, page=None, node=None) -> dict:
     """The driver ruled on the page: write the `task:verdict` command.
 
     Only `approve` ends the dialogue (config: `task-approved-done`). A
     `continue` verdict is not written here at all — continuing IS a feedback
     turn, so the bridge writes it as one.
+
+    On the Rust board it is a page answer with verdict approve; `page` and
+    `node` name the page ruled on and who built it (default: the task's own
+    page and `task`).
     """
+    if rust_board.enabled(cfg):
+        out = rust_board.page_answer(
+            str(page or default_page(cfg, task_id)), verdict, verdict,
+            {"agent": node or NODE, "task": task_id})
+        wake.notify(cfg, "command")
+        return out
     out = _command(cfg, task_id,
                    {"target": TARGET_VERDICT, "task": task_id, "story": task_id,
                     "verdict": verdict})
@@ -653,6 +682,24 @@ def write_handoff(cfg, reg, task_id: str, node: str, page: str, notes: list[dict
     page. Refuses an unregistered node before writing anything."""
     check_handoff(cfg, node)
     rec = record(reg, task_id)
+    if rust_board.enabled(cfg):
+        feedback = format_feedback(list(notes) + take_carried(cfg, task_id))
+        common = {"task": task_id, "cwd": rec.get("cwd") or "", "by": by,
+                  "iteration": "1", "surface_prev": page}
+        if by == "agent":
+            # An agent handing on itself: a command, as the native
+            # agent-handed-to-an-agent action reads it.
+            out = rust_board.task_command(
+                task_id, rust_board.HANDOFF, rec.get("cwd") or "",
+                {**common, "agent": node, "page": page, "from": rec.get("node") or NODE,
+                 "feedback": feedback})
+        else:
+            # The driver's approve-and-hand-to on a page: a page answer.
+            out = rust_board.page_answer(
+                page, rust_board.HANDOFF, feedback,
+                {**common, "next": node, "agent": rec.get("node") or NODE})
+        wake.notify(cfg, "command")
+        return out
     return _command(cfg, task_id,
                     {"target": TARGET_HANDOFF, "node": node,
                      "from": rec.get("node") or NODE, "by": by,
@@ -660,6 +707,26 @@ def write_handoff(cfg, reg, task_id: str, node: str, page: str, notes: list[dict
                      "iteration": "1",
                      "feedback": format_feedback(list(notes) + take_carried(cfg, task_id)),
                      "surface_prev": page})
+
+
+def default_page(cfg, task_id: str) -> Path:
+    """Where a task's page is when no handoff moved it."""
+    return Path(cfg.data_dir) / "surfaces" / f"task-{task_id}.html"
+
+
+def agent_handoffs(cfg, task_id: str) -> int:
+    """How many times agents have handed this task on: the per-task budget
+    `pipeline.py handoff` keeps for headless chains."""
+    if rust_board.enabled(cfg):
+        return rust_board.agent_handoffs(task_id)
+    board = Board(engine_seam.board_path(cfg))
+    try:
+        return sum(1 for e in board.peek(namespace=NAMESPACE, topic=TOPIC,
+                                         key=key_for(task_id), kind="command", limit=10000)
+                   if (e["payload"].get("target"), e["payload"].get("by")) ==
+                   (TARGET_HANDOFF, "agent"))
+    finally:
+        board.close()
 
 
 def _command(cfg, task_id: str, payload: dict) -> dict:

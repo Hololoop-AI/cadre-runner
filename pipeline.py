@@ -617,7 +617,8 @@ def _reap_round(cfg, rec, task_id, run, ok, result, art):
         # asking again — the page is reopened either way, because it is
         # the record of what was settled and the driver may want to
         # read what his own notes produced.
-        tasks_mod.write_verdict(cfg, task_id, "approve")
+        tasks_mod.write_verdict(cfg, task_id, "approve", page=str(art) if art else None,
+                                node=rec.get("node"))
         log(f"{task_id}: closing turn done — approved, dialogue closed")
         if ok and art and art.exists() and surface_mod.available():
             surface_mod.end_session(cfg, str(art), log)
@@ -817,18 +818,8 @@ def cmd_handoff(cfg, args):
         # A headless chain of agents handing to each other has no person to
         # stop it, so agents get a budget per task; the driver's own
         # handoffs do not count against it.
-        from runnerlib.blackboard import Board
         cap = cfg.limits["max_rounds_per_stage"]
-        board = Board(engine_seam.board_path(cfg))
-        try:
-            done = sum(1 for e in board.peek(namespace=tasks_mod.NAMESPACE,
-                                             topic=tasks_mod.TOPIC,
-                                             key=tasks_mod.key_for(task_id),
-                                             kind="command", limit=10000)
-                       if (e["payload"].get("target"), e["payload"].get("by")) ==
-                       (tasks_mod.TARGET_HANDOFF, "agent"))
-        finally:
-            board.close()
+        done = tasks_mod.agent_handoffs(cfg, task_id)
         if done >= cap:
             sys.exit(f"refused: this task has already been handed on {done} times "
                      f"by agents (cap {cap}) — say on your page who should take it "

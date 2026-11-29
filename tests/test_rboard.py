@@ -100,15 +100,6 @@ ACTION = {"name": "ask-runs-an-agent",
                     "params": {"task": "{data.task}"}}]}
 
 
-@pytest.fixture
-def engine_board(rust_board):
-    try:
-        rust_board.actions()
-    except rboard.BoardRefused as e:
-        pytest.skip(f"this blackboard has no action engine ({e}); set BLACKBOARD_BIN")
-    return rust_board
-
-
 def test_actions_install_list_and_remove(engine_board):
     assert engine_board.install_actions([ACTION], start="head") == ["ask-runs-an-agent"]
     assert engine_board.install_actions([ACTION], start="head") == []

@@ -1105,7 +1105,8 @@ def _task_bridge(cfg, reg, log, path: str, meta: dict, structured: list[dict],
                 f"closing turn resumes the session to act on them and record "
                 f"the decision on the page; the dialogue closes when it ends")
             return
-        tasks_mod.write_verdict(cfg, task_id, "approve")
+        tasks_mod.write_verdict(cfg, task_id, "approve", page=path,
+                                node=tasks_mod.record(reg, task_id).get("node"))
         log(f"surface: {task_id} approved via surface — dialogue closed")
         end_session(cfg, path, log)
         return

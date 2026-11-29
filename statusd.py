@@ -48,6 +48,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from runnerlib import activity as activity_mod
 from runnerlib import blackboard as blackboard_mod
+from runnerlib import rust_board as rust_board_mod
 from runnerlib import cadres as cadres_mod
 from runnerlib import records as records_mod
 from runnerlib import cards as cards_mod
@@ -81,6 +82,8 @@ def _runner_config():
 
 _CFG = _runner_config()
 _DEFAULTS = config_mod.DEFAULTS["runner"]
+# `[runner] board = "rust"`: the fleet reads the Rust board, not board.db.
+RUST_BOARD = bool(_CFG and rust_board_mod.enabled(_CFG))
 
 
 def _runner(key):
@@ -485,7 +488,7 @@ def load_tree(pages: dict | None = None) -> dict:
     is (`pages` is load_runs()'s) — the title the author gave the page reads
     far better than the ask's first 80 characters."""
     pages = load_runs()[2] if pages is None else pages
-    nodes = tree_mod.load(DATA_DIR)
+    nodes = tree_mod.load(DATA_DIR, rust=RUST_BOARD)
     for t, n in nodes.items():
         title = (pages.get(t) or {}).get("title")
         if title:
@@ -537,25 +540,37 @@ def requested_tasks(data_dir) -> dict:
     not take down the fleet.
     """
     db = Path(data_dir) / "board.db"
-    if not db.exists():
+    if RUST_BOARD:
+        # The Rust board has no file to stamp: its reads are cached for a
+        # couple of seconds instead, which covers one fleet build.
+        hit = _REQUESTED.get("rust")
+        if hit and time.time() - hit[0] < 2.0:
+            return {k: {**v, "active_runs": {}} for k, v in hit[1].items()}
+        evs, failed = rust_board_mod.task_requests()
+        rows = [(e["id"], e["ts"], json.dumps(e["payload"])) for e in reversed(evs[-200:])]
+        stamp, db = time.time(), "rust"
+    elif not db.exists():
         return {}
-    stamp = _board_stamp(db)
-    hit = _REQUESTED.get(db)
-    if hit and hit[0] == stamp:
-        return {k: {**v, "active_runs": {}} for k, v in hit[1].items()}
-    out: dict[str, dict] = {}
-    try:
-        conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=1.0)
+    else:
+        stamp = _board_stamp(db)
+        hit = _REQUESTED.get(db)
+        if hit and hit[0] == stamp:
+            return {k: {**v, "active_runs": {}} for k, v in hit[1].items()}
+        rows = failed = None
+    if rows is None:
         try:
-            rows = conn.execute(
-                "SELECT id, ts, payload FROM events WHERE kind='command' "
-                "AND topic=? ORDER BY seq DESC LIMIT 200", (TASK_TOPIC,)).fetchall()
-            failed = dict(conn.execute(
-                "SELECT event_id, detail FROM firings WHERE outcome='failed'").fetchall())
-        finally:
-            conn.close()
-    except sqlite3.Error:
-        return {}
+            conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=1.0)
+            try:
+                rows = conn.execute(
+                    "SELECT id, ts, payload FROM events WHERE kind='command' "
+                    "AND topic=? ORDER BY seq DESC LIMIT 200", (TASK_TOPIC,)).fetchall()
+                failed = dict(conn.execute(
+                    "SELECT event_id, detail FROM firings WHERE outcome='failed'").fetchall())
+            finally:
+                conn.close()
+        except sqlite3.Error:
+            return {}
+    out: dict[str, dict] = {}
     for eid, ts, payload in rows:
         try:
             p = json.loads(payload)
@@ -2678,7 +2693,8 @@ class Handler(BaseHTTPRequestHandler):
                 limit = int((query.get("limit") or ["100"])[0])
             except ValueError:
                 limit = 100
-            self._send_json({"events": blackboard_mod.recent(DATA_DIR / "board.db", limit)})
+            self._send_json({"events": rust_board_mod.recent(limit) if RUST_BOARD
+                             else blackboard_mod.recent(DATA_DIR / "board.db", limit)})
             return
         if path.startswith(VIEW_API_PATH) and self.command in ("GET", "HEAD"):
             key = urllib.parse.unquote(path[len(VIEW_API_PATH):])

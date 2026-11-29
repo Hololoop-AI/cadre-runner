@@ -93,3 +93,16 @@ def rust_board():
         proc.terminate()
         proc.wait(timeout=5)
         shutil.rmtree(d, ignore_errors=True)
+
+
+@pytest.fixture
+def engine_board(rust_board, monkeypatch):
+    """`rust_board` with the action engine, and the runner's default socket
+    pointed at it; skipped for a blackboard built without the engine."""
+    from runnerlib import rboard
+    try:
+        rust_board.actions()
+    except rboard.BoardRefused as e:
+        pytest.skip(f"this blackboard has no action engine ({e}); set BLACKBOARD_BIN")
+    monkeypatch.setenv("BLACKBOARD_SOCKET", rust_board.path)
+    return rust_board

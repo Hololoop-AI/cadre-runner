@@ -137,6 +137,18 @@ def check_board(data_dir: Path) -> Check:
         return Check("board writable", False, f"{path}: {type(e).__name__}: {e}")
 
 
+def check_rust_board() -> Check:
+    """With `board = "rust"`: the Rust board answers on its socket and takes
+    a write from this user."""
+    from . import rboard, rust_board
+    c = rust_board.client()
+    try:
+        rust_board.heartbeat("cadre", "runner", "preflight", c=c)
+        return Check("board writable", True, f"Rust board at {c.path}")
+    except rboard.BoardError as e:
+        return Check("board writable", False, f"Rust board at {c.path}: {e}")
+
+
 def check_claude(cfg=None) -> Check:
     binary = (getattr(cfg, "claude", None) or {}).get("bin", "claude")
     found = shutil.which(binary)
@@ -204,7 +216,8 @@ def run(data_dir: Path, cfg=None, seed: bool = True, skip_tools: bool = False
         ) -> list[Check]:
     checks = check_nodes(data_dir, cfg, seed=seed)
     checks += check_actions(data_dir)
-    checks.append(check_board(data_dir))
+    from . import rust_board
+    checks.append(check_rust_board() if rust_board.enabled(cfg) else check_board(data_dir))
     if not skip_tools:
         checks.append(check_claude(cfg))
         checks.append(check_surface_cli())

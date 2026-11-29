@@ -30,6 +30,10 @@ DEFAULTS = {
         "allowed_hosts": [],
         # What other fleets call this machine. Empty = its tailnet name.
         "machine_name": "",
+        # Which board the runner uses (runnerlib/rust_board.py): "python",
+        # its own board.db and the Python engine; or "rust", the Rust board
+        # (`blackboard serve` at $BLACKBOARD_SOCKET) and its engine.
+        "board": "python",
     },
     "claude": {
         "bin": "claude",

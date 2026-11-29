@@ -94,10 +94,15 @@ def ancestors(task: str, parents: dict) -> list[str]:
 
 # ------------------------------------------------------------------ loader
 
-def _requests(db: Path) -> list[dict]:
+def _requests(db: Path, rust: bool = False) -> list[dict]:
     """Every task request on the board, oldest first. Read-only and
     best-effort, like the fleet's other board reads: anything unreadable is
-    no requests, never an error page."""
+    no requests, never an error page. `rust`: the Rust board, not `db`."""
+    if rust:
+        from . import rust_board
+        rows = [(e["ts"], json.dumps(e["provenance"]), json.dumps(e["payload"]))
+                for e in rust_board.task_requests()[0]]
+        return _request_rows(rows)
     if not db.exists():
         return []
     try:
@@ -111,6 +116,10 @@ def _requests(db: Path) -> list[dict]:
             conn.close()
     except sqlite3.Error:
         return []
+    return _request_rows(rows)
+
+
+def _request_rows(rows) -> list[dict]:
     out = []
     for ts, prov, payload in rows:
         try:
@@ -152,7 +161,7 @@ def _run_sessions(runs_dir: Path, tasks: set) -> dict:
     return out
 
 
-def load(data_dir) -> dict:
+def load(data_dir, rust: bool = False) -> dict:
     """{task: node} for every task that has a parent or children — the only
     tasks the tree has anything to say about. JSON-shaped, so a fleet on
     another machine renders it from the API without touching this disk. A
@@ -170,7 +179,7 @@ def load(data_dir) -> dict:
         store = json.loads((d / "surfaces" / "sessions.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         store = {}
-    reqs = _requests(d / "board.db")
+    reqs = _requests(d / "board.db", rust)
     known = {r["task"] for r in reqs}
     # A parent that is no task here (its request on another board, a reset
     # data dir) would be a link to a tree page that does not exist: fall back
