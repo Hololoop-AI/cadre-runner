@@ -1,7 +1,9 @@
 # Switching a deployment's runner onto the Rust board — green's runbook
 
 Rehearsed on amber on 28 Nov 2026 (the steps below, with amber's names, in
-this order). Green and blue switch only with the driver, green first. The
+this order). Placeholders stand for the machine's own paths and names (this
+repo carries no deployment's details); the operator's exact copy for green
+sits beside the instance list, in `~/.config/cadre/`. Green and blue switch only with the driver, green first. The
 Python board (`board.db`) stays as the rollback until blue has moved
 (decided in the Rust action engine dialogue, design round 2).
 
@@ -41,7 +43,7 @@ The setting is `[runner] board = "rust"` (runnerlib/rust_board.py).
 
 ## The switch
 
-All on fedora-1, as the user. `G=~/.local/state/cadre-green`,
+On the deployment's machine, as its user. `G=~/.local/state/cadre-green`,
 `B=~/.local/cadre-green-bin/blackboard`,
 `SOCK=/run/user/1000/qadre/green/blackboard.sock`,
 `R=~/Projects/cadre/cadre-runner-shared/.worktrees/green`.
@@ -86,15 +88,15 @@ cd $R && CADRE_CONFIG=~/.config/cadre/green.toml BLACKBOARD_SOCKET=$SOCK \
 #    `board actions  saved on the board: …`.
 
 # 7. Start the runner and the fleet server again, now with the socket.
-ENV=(-E CADRE_CONFIG=/home/juiz/.config/cadre/green.toml
+ENV=(-E CADRE_CONFIG=/home/dev/.config/cadre/green.toml
      -E CADRE_SURFACE_UPSTREAM=http://127.0.0.1:4390 -E REVIEW_SURFACE_PORT=4390
-     -E REVIEW_SURFACE_STATE_DIR=/home/juiz/.review-surface-green -E REVIEW_SURFACE_NO_OPEN=1
-     -E "REVIEW_SURFACE_ALLOWED_HOSTS=100.71.181.114 fedora-1.tail2057e0.ts.net fedora-1"
+     -E REVIEW_SURFACE_STATE_DIR=/home/dev/.review-surface-green -E REVIEW_SURFACE_NO_OPEN=1
+     -E "REVIEW_SURFACE_ALLOWED_HOSTS=100.64.0.x box-1.example.ts.net box-1"
      -E BLACKBOARD_SOCKET=$SOCK
-     -E "PATH=/home/juiz/.cargo/bin:/home/juiz/.local/cadre-green-bin:/home/juiz/.local/bin:/usr/local/bin:/usr/bin:/bin")
+     -E "PATH=/home/dev/.cargo/bin:/home/dev/.local/cadre-green-bin:/home/dev/.local/bin:/usr/local/bin:/usr/bin:/bin")
 systemd-run --user --unit=cadre-green-daemon -p Restart=on-failure \
   -p TimeoutStopFailureMode=abort -p WorkingDirectory=$R "${ENV[@]}" \
-  /home/juiz/.config/cadre/run-green-daemon.sh
+  /home/dev/.config/cadre/run-green-daemon.sh
 systemd-run --user --unit=cadre-green-statusd -p Restart=on-failure \
   -p TimeoutStopFailureMode=abort -p WorkingDirectory=$R "${ENV[@]}" \
   /usr/bin/python3 $R/statusd.py
