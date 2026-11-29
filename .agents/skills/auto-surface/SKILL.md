@@ -109,6 +109,12 @@ when the page is ruled on and the stills are what remain.
 4. **Put the media next to the page, and link to it by relative path.** Review
    Surface serves files beside the artifact: `media/01-home.png` resolves, but
    `/media/01-home.png` does not. Keep one folder per page, named after it.
+   **Show a picture where it is talked about, as `<figure><img src="…" alt="…">`
+   `<figcaption>…</figcaption></figure>`; never as a bare link ("Screenshot")
+   to the image file.** An image on the page gets the page's own expand button
+   and closes back to where the driver was reading; a link to the bare file
+   sends the review page's frame away to a lone image, with no way back but
+   several presses of the browser's Back.
 5. **Link the exact working page**, as an absolute URL the driver can click
    (`http://127.0.0.1:8181/costs`), and say whether it is live now or only after a
    restart or deploy. A link to something not yet running must say so.
