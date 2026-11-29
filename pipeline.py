@@ -523,6 +523,7 @@ def _reap_tasks(cfg, reg):
                     continue
                 log(f"{task_id}: turn {run.get('iteration')} was asked again and "
                     f"still did not rewrite {page.name if page else 'its page'}")
+            engine_seam.run_ended(run, ok, result, log)
             chat_mod.requeue_unread(cfg, reg, log, task_id, run, str(page or ""))
             if run.get("kind") == chat_mod.STAGE:
                 # A direct chat: its answer goes into the chat it was asked
