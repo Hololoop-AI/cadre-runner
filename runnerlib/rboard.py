@@ -2,7 +2,9 @@
 
 The board speaks HTTP on a Unix socket: POST|GET /v1/events, POST /v1/claims,
 POST /v1/claims/<seq>/renew and /complete, GET|PUT /v1/cursors/<consumer>,
-GET /v1/health. An event is a header (namespace, topic, key, who, optional
+GET /v1/health; and the action engine's: GET|PUT /v1/actions,
+DELETE /v1/actions/<name>, GET /v1/firings, GET /v1/runs, POST
+/v1/runs/claim and /v1/runs/<id>/accept. An event is a header (namespace, topic, key, who, optional
 correlation_id and idempotency_key, open `data`) plus the fields of its
 kind: an `ask` has `question` and `expects`, an `answer` has `answer` and
 `ask_seq`, and so on. The board validates both; a refused write comes back
@@ -151,3 +153,51 @@ class Client:
     def set_cursor(self, consumer: str, seq: int) -> None:
         self._call("PUT", f"/v1/cursors/{urllib.parse.quote(consumer, safe='')}",
                    {"cursor": int(seq)})
+
+    # -- the action engine (blackboard/contracts/blackboard-v1.openapi.yaml) --
+    # A board served without an engine answers 404 no_actions to all of these.
+
+    def actions(self) -> list[dict]:
+        """The saved actions, in the order first saved."""
+        return self._call("GET", "/v1/actions") or []
+
+    def install_actions(self, actions: list[dict], start: str = "head") -> list[str]:
+        """Save a set, replacing actions with the same names; returns the names
+        new to this board. A new action's cursor starts at `start` ("head":
+        only what is written from now on; "beginning": the board's history);
+        one already saved keeps its cursor."""
+        if start not in ("head", "beginning"):
+            raise ValueError(f"start is head or beginning, not {start!r}")
+        got = self._call("PUT", "/v1/actions", {"actions": list(actions), "start": start})
+        return list((got or {}).get("added") or [])
+
+    def remove_action(self, name: str) -> bool:
+        """Remove an action and its cursor; False when there was none."""
+        got = self._call("DELETE", f"/v1/actions/{urllib.parse.quote(name, safe='')}")
+        return bool((got or {}).get("removed"))
+
+    def firings(self, action: str = "", trigger_seq: int = 0, key: str = "",
+                limit: int = 100) -> list[dict]:
+        """The firing log: the newest `limit` matching, oldest first. `key` is
+        the trigger event's key."""
+        q = {"action": action, "trigger_seq": int(trigger_seq or 0) or "",
+             "key": key, "limit": int(limit)}
+        return self._call("GET", "/v1/firings?" + urllib.parse.urlencode(
+            {k: v for k, v in q.items() if v})) or []
+
+    def runs(self, state: str = "") -> list[dict]:
+        """Agent-run hand-offs, oldest first; `state` is waiting, claimed or
+        accepted."""
+        return self._call("GET", "/v1/runs" + (
+            "?" + urllib.parse.urlencode({"state": state}) if state else "")) or []
+
+    def claim_run(self, consumer: str, lease_ms: int = 60_000) -> dict | None:
+        """Take the oldest waiting run (or one whose lease ran out) for
+        `lease_ms`; exactly one taker. None when no run is waiting."""
+        return self._call("POST", "/v1/runs/claim",
+                          {"consumer": consumer, "lease_ms": int(lease_ms)})
+
+    def accept_run(self, consumer: str, run_id: int) -> None:
+        """The run is in the runner's own queue; from here it is the runner's.
+        Refused (409) when someone else re-claimed it after the lease ran out."""
+        self._call("POST", f"/v1/runs/{int(run_id)}/accept", {"consumer": consumer})
