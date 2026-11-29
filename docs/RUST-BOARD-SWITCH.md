@@ -16,13 +16,14 @@ The setting is `[runner] board = "rust"` (runnerlib/rust_board.py).
 ## Before the switch
 
 1. **Green runs part 2.** Green's checkout
-   (`~/Projects/cadre/cadre-runner-shared/.worktrees/green`, branch
-   `trial/track-a-on-green`) was at main `1525c17` on 28 Nov, the commit
-   `trial/rust-board-amber` starts from. Bring the part-2 commits onto it,
-   for example `git -C .worktrees/green merge --ff-only trial/rust-board-amber`
-   (this also brings the hitl silent-copy commits on that branch; they do
-   nothing unless a hitl server runs beside the board). Or merge to main
-   first and move green to main: the driver's call.
+   (`~/Projects/cadre/cadre-runner-shared/.worktrees/green`) was detached at
+   main `1525c17` on 28 Nov, the commit `trial/rust-board-amber` starts from
+   (the instance list still names branch `trial/track-a-on-green`, which is
+   elsewhere). Check the part-2 commits out there, for example
+   `git -C .worktrees/green checkout --detach trial/rust-board-amber` (this
+   also brings the hitl silent-copy commits on that branch; they do nothing
+   unless a hitl server runs beside the board). Or merge to main first and
+   move green to main: the driver's call.
 2. **The engine build of `blackboard`.** The action-engine build (blackboard
    PR #3, `feat/action-engine` at `f8bb105` or later) copied to
    `~/.local/cadre-green-bin/blackboard`, as amber has it in
