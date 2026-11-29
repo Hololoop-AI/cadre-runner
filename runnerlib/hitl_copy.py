@@ -74,8 +74,9 @@ def page_id(path) -> str:
 
 
 def _bin(cfg) -> str:
-    if _setting(cfg, "bin"):
-        return os.path.expanduser(_setting(cfg, "bin"))
+    own_bin = _setting(cfg, "bin")
+    if own_bin:
+        return os.path.expanduser(own_bin)
     own = home(cfg) / "hitl"
     return str(own) if own.is_file() else "hitl"
 

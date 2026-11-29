@@ -366,12 +366,12 @@ def _kept_by_session(cfg) -> dict:
 def _approved(cfg, task_ids) -> set:
     """Which of these tasks the driver approved: their verdict on the
     runner's own board."""
-    from . import engine_seam, rust_board, tasks as tasks_mod
+    from . import engine_seam, rboard, rust_board, tasks as tasks_mod
     from .blackboard import Board
     if rust_board.enabled(cfg):
         try:
             return rust_board.approved(task_ids)
-        except rust_board.rboard.BoardError:
+        except rboard.BoardError:
             return set()
     path = engine_seam.board_path(cfg)
     if not task_ids or not Path(path).exists():
