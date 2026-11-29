@@ -61,8 +61,17 @@ export function KanbanScreen({ cadre = '', fleet = null }: { cadre?: string; fle
   }, [server, refetch]);
 
   const chrome = useChrome();
-  // ?card=<id> opens that card, so a card can be linked to from anywhere
-  const [opened, setOpened] = useState(() => new URLSearchParams(window.location.search).get('card') || '');
+  // ?card=<id> opens that card, so a card can be linked to from anywhere; ?show=<id> only points
+  // at it where it sits on the board (a bug report's card, just filed). Both follow the address
+  // when it changes while the board is showing.
+  const param = (name: string) => new URLSearchParams(window.location.search).get(name) || '';
+  const [opened, setOpened] = useState(() => param('card'));
+  const [shown, setShown] = useState(() => param('show'));
+  useEffect(() => {
+    const moved = () => { setOpened(param('card')); setShown(param('show')); };
+    window.addEventListener('popstate', moved);
+    return () => window.removeEventListener('popstate', moved);
+  }, []);
   const [find, setFind] = useState('');
   const home = useMemo(() => (fleet ? buildHome(fleet, serverView(''), Date.now() / 1000, server.base || location.origin) : null), [fleet, server]);
   const pages = useMemo(() => home?.items.flatMap((it) => it.pages) ?? [], [home]);
@@ -107,7 +116,7 @@ export function KanbanScreen({ cadre = '', fleet = null }: { cadre?: string; fle
                 <p className="kclose"><button type="button" className="ghost" onClick={() => setOpened('')}>Close the card</button></p>
               </section>
             )}
-            <Board board={board} onChange={send} work={work} opened={opened} find={find} />
+            <Board board={board} onChange={send} work={work} opened={opened} find={find} shown={shown} />
           </>}
     </Screen>
   );
@@ -126,9 +135,13 @@ export function cardMatches(card: KanbanCard, find: string): boolean {
   return find.toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.includes(w));
 }
 
-export function Board({ board, onChange, work, opened = '', find = '' }: {
+export function Board({ board, onChange, work, opened = '', find = '', shown = '' }: {
   board: Kanban; onChange: (c: BoardChange) => void; work?: CardWorkHooks; opened?: string; find?: string;
+  /** a card to point at where it sits: scrolled into view and marked for a moment */
+  shown?: string;
 }) {
+  const shownCard = useRef<HTMLLIElement | null>(null);
+  useEffect(() => { shownCard.current?.scrollIntoView?.({ block: 'center', behavior: 'smooth' }); }, [shown]);
   const [dragged, setDragged] = useState('');
   const [editing, setEditing] = useState('');
   const cols = byColumn(board);
@@ -151,7 +164,8 @@ export function Board({ board, onChange, work, opened = '', find = '' }: {
             <AddCard column={column} onChange={onChange} />
             <ol>
               {cards.map((c) => (
-                <li key={c.id} className={c.id === dragged ? 'kcard dragging' : 'kcard'} draggable={editing !== c.id}
+                <li key={c.id} className={['kcard', c.id === dragged && 'dragging', c.id === shown && 'kshown'].filter(Boolean).join(' ')}
+                  ref={c.id === shown ? shownCard : undefined} draggable={editing !== c.id}
                   onDragStart={(e) => { e.dataTransfer.setData('text/plain', c.id); e.dataTransfer.effectAllowed = 'move'; setDragged(c.id); }}
                   onDragEnd={() => setDragged('')}
                   onDragOver={(e) => e.preventDefault()}

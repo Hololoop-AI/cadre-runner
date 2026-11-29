@@ -146,13 +146,140 @@ describe('ViewScreen', () => {
       expect(screen.queryByRole('menu', { name: 'Notifications' })).toBeNull();
     });
 
+    it('a page that says hello is told where the screen that shows ends, and again when that changes', async () => {
+      const vv = new EventTarget() as EventTarget & { offsetTop: number; height: number };
+      Object.assign(vv, { offsetTop: 0, height: 700 });
+      Object.defineProperty(window, 'visualViewport', { configurable: true, value: vv });
+      const { posted, say } = await framed();
+      try {
+        await say({ type: 'review-surface:barHello' });
+        expect(posted.filter((m) => m.type === 'review-surface-host:viewport').at(-1)).toMatchObject({ top: 0, bottom: 700 });
+        vv.height = 380; // an iPhone keyboard opens
+        await act(async () => { vv.dispatchEvent(new Event('resize')); });
+        expect(posted.filter((m) => m.type === 'review-surface-host:viewport').at(-1)).toMatchObject({ top: 0, bottom: 380 });
+        // the page pans up for a focused field, and no event says so: the next look catches it
+        Object.assign(vv, { offsetTop: 120 });
+        await act(async () => { await new Promise((r) => setTimeout(r, 350)); });
+        expect(posted.filter((m) => m.type === 'review-surface-host:viewport').at(-1)).toMatchObject({ top: 120, bottom: 500 });
+      } finally {
+        Object.defineProperty(window, 'visualViewport', { configurable: true, value: undefined });
+      }
+    });
+
     it('a page that reloads and offers again is told what the bell shows', async () => {
       const { iframe, posted, say } = await framed();
       await say({ type: 'review-surface:barHello' });
       await act(async () => { fireEvent.load(iframe); });
       posted.length = 0;
       await say({ type: 'review-surface:barHello' });
-      expect(posted.map((m) => m.type)).toEqual(['review-surface-host:carryBell', 'review-surface-host:bellState']);
+      expect(posted.map((m) => m.type).filter((t) => t.includes('Bell') || t.includes('bell')))
+        .toEqual(['review-surface-host:carryBell', 'review-surface-host:bellState']);
+    });
+  });
+
+  describe('bug reports from the page', () => {
+    async function framedForReports({ viewLate = false, answerLost = false } = {}) {
+      const sent: { url: string; body: URLSearchParams }[] = [];
+      // viewLate: the page's own facts (its cadre) arrive only after the page has said hello
+      let releaseView = () => {};
+      const viewArrives = viewLate ? new Promise<void>((r) => { releaseView = r; }) : Promise.resolve();
+      Object.defineProperty(navigator, 'locks', { configurable: true, value: { request: async (_: string, fn: () => unknown) => fn() } });
+      vi.stubGlobal('EventSource', class { addEventListener() {} close() {} });
+      vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+        if (init?.method === 'POST') {
+          sent.push({ url, body: new URLSearchParams(String(init.body)) });
+          // answerLost: the card is filed, but the answer never makes it back
+          if (answerLost) throw new TypeError('Failed to fetch');
+          return new Response(JSON.stringify({ notice: 'A new session was started for this report: “Total is wrong”. You will be notified when the agent is back with a review page.',
+            location: '/c/dev/kanban?notice=x', card: 'abc123', column: 'doing' }), { headers: { 'Content-Type': 'application/json' } });
+        }
+        if (!url.includes('/api/notifications')) await viewArrives;
+        return new Response(JSON.stringify(url.includes('/api/notifications') ? { notifications: [] }
+          : { key: 'k1', session: '/session/k1', title: 'Pantry plan', task: null, cadre: 'kitchen' }),
+        { headers: { 'Content-Type': 'application/json' } });
+      }));
+      await act(async () => { render(<ServerProvider base=""><NotificationCenter exclude="k1"><ViewScreen pageKey="k1" /></NotificationCenter></ServerProvider>); });
+      const iframe = (screen.queryByLabelText('Pantry plan') || screen.getByLabelText('Review page')) as HTMLIFrameElement;
+      const page = iframe.contentWindow!;
+      const posted: { type: string; [k: string]: unknown }[] = [];
+      vi.spyOn(page, 'postMessage').mockImplementation((m: unknown) => { posted.push(m as { type: string }); });
+      const say = (data: object) => act(async () => {
+        window.dispatchEvent(new MessageEvent('message', { data, source: page, origin: window.location.origin }));
+      });
+      const viewLoads = () => act(async () => { releaseView(); await viewArrives; });
+      return { posted, say, sent, viewLoads };
+    }
+
+    it('offers the page a report mode with the two outcomes, neither chosen', async () => {
+      const { posted, say } = await framedForReports();
+      await say({ type: 'review-surface:barHello' });
+      const offer = posted.find((m) => m.type === 'review-surface-host:carryReport');
+      expect(offer).toMatchObject({ label: 'Report a bug', color: '#d28a37', question: '', send: 'Send report' });
+      expect((offer?.choices as { id: string }[]).map((c) => c.id)).toEqual(['fix', 'backlog']);
+    });
+
+    it('files a report with the element it points at, and tells the page where the card is', async () => {
+      const { posted, say, sent } = await framedForReports();
+      await say({ type: 'review-surface:barHello' });
+      await say({ type: 'review-surface:report', id: 'r1', choice: 'fix', text: 'Total is wrong', picture: false,
+        element: { tag: 'td', text: '“42”', heading: 'Costs', selector: 'table > tr:nth-child(2) > td' },
+        page: { key: 'k1', file: '/pages/pantry.html', title: 'Pantry plan' } });
+      await vi.waitFor(() => expect(posted.some((m) => m.type === 'review-surface-host:reportDone')).toBe(true));
+      const body = Object.fromEntries(sent[0].body);
+      expect(sent[0].url).toContain('/bugs');
+      expect(body).toMatchObject({ text: 'Total is wrong', action: 'fix', cadre: 'kitchen', tab: 'review page' });
+      expect(body.element).toBe('<td> “42” under “Costs” (table > tr:nth-child(2) > td)');
+      expect(body.picture).toBeUndefined();
+      expect(body.page_key).toBe('k1'); // the server looks up the file itself
+      expect(posted.find((m) => m.type === 'review-surface-host:reportDone')).toMatchObject({
+        id: 'r1', ok: true, notice: 'A new session was started for this report. You will be notified when the agent is back with a review page.',
+        href: window.location.origin + '/c/dev/kanban?card=abc123', linkLabel: 'View card' });
+    });
+
+    it('still answers a page that said hello before its cadre was known', async () => {
+      const { posted, say, sent, viewLoads } = await framedForReports({ viewLate: true });
+      await say({ type: 'review-surface:barHello' });
+      await viewLoads(); // the page's cadre arrives, and the screen draws again
+      await say({ type: 'review-surface:report', id: 'r2', choice: 'backlog', text: 'Late cadre', picture: false });
+      await vi.waitFor(() => expect(posted.some((m) => m.type === 'review-surface-host:reportDone')).toBe(true));
+      expect(Object.fromEntries(sent[0].body)).toMatchObject({ text: 'Late cadre', cadre: 'kitchen' });
+    });
+
+    it('a resent report with the same id files once, and the resend gets the first answer', async () => {
+      const { posted, say, sent } = await framedForReports();
+      await say({ type: 'review-surface:barHello' });
+      await say({ type: 'review-surface:report', id: 'r7', choice: 'backlog', text: 'Total is wrong', picture: false });
+      await say({ type: 'review-surface:report', id: 'r7', choice: 'backlog', text: 'Total is wrong', picture: false });
+      await vi.waitFor(() => expect(posted.filter((m) => m.type === 'review-surface-host:reportDone').length).toBe(2));
+      expect(sent.length).toBe(1);
+      const [a, b] = posted.filter((m) => m.type === 'review-surface-host:reportDone');
+      expect(b).toEqual(a);
+    });
+
+    it('a report whose answer was lost keeps its id: sent again it makes no second card', async () => {
+      const { posted, say, sent } = await framedForReports({ answerLost: true });
+      await say({ type: 'review-surface:barHello' });
+      await say({ type: 'review-surface:report', id: 'r8', choice: 'fix', text: 'Total is wrong', picture: false });
+      await vi.waitFor(() => expect(posted.filter((m) => m.type === 'review-surface-host:reportDone').length).toBe(1));
+      await say({ type: 'review-surface:report', id: 'r8', choice: 'fix', text: 'Total is wrong', picture: false });
+      await vi.waitFor(() => expect(posted.filter((m) => m.type === 'review-surface-host:reportDone').length).toBe(2));
+      expect(sent.length).toBe(1);
+      expect(posted.find((m) => m.type === 'review-surface-host:reportDone')).toMatchObject({ id: 'r8', ok: false });
+    });
+
+    it('refuses a choice Cadre did not offer, without filing anything', async () => {
+      const { posted, say, sent } = await framedForReports();
+      await say({ type: 'review-surface:barHello' });
+      await say({ type: 'review-surface:report', id: 'r9', choice: 'deploy', text: 'x', picture: false });
+      expect(sent).toEqual([]);
+      expect(posted.find((m) => m.type === 'review-surface-host:reportDone')).toMatchObject({ id: 'r9', ok: false });
+    });
+
+    it('takes no report from a page that never offered its bar', async () => {
+      const { posted, say, sent } = await framedForReports();
+      await say({ type: 'review-surface:report', id: 'r1', choice: 'fix', text: 'x' });
+      expect(sent).toEqual([]);
+      expect(posted.some((m) => m.type === 'review-surface-host:reportDone')).toBe(false);
     });
   });
 });

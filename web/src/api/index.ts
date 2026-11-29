@@ -104,6 +104,12 @@ export interface Landing {
   path: string;
   /** that path with its ?notice=, to go to when it is not home */
   location: string;
+  /** POST /bugs only: the card the report made, and its column now ('doing' when a fix started) */
+  card?: string;
+  column?: string;
+  /** POST /bugs only: the report was refused (nothing filed), or filed but its session did not start */
+  refused?: boolean;
+  start_failed?: boolean;
 }
 
 /**
@@ -122,8 +128,9 @@ export async function postForm(action: string, form: HTMLFormElement | URLSearch
   });
   if (!res.ok) throw new Error(`Not sent (${res.status}${res.statusText ? ' ' + res.statusText : ''}).`);
   if ((res.headers.get('Content-Type') || '').includes('application/json')) {
-    const { notice = '', location = '/' } = (await res.json()) as { notice?: string; location?: string };
-    return { notice, path: new URL(location, 'http://x').pathname, location };
+    const { notice = '', location = '/', card, column, refused, start_failed } = (await res.json()) as Partial<Landing>;
+    return { notice, path: new URL(location, 'http://x').pathname, location, ...(card ? { card } : {}), ...(column ? { column } : {}),
+      ...(refused ? { refused } : {}), ...(start_failed ? { start_failed } : {}) };
   }
   const url = res.url ? new URL(res.url) : null;
   return { notice: noticeOf(res.url), path: url?.pathname ?? '/', location: url ? url.pathname + url.search : '/' };

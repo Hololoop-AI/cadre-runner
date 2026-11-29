@@ -43,7 +43,8 @@ POSTS = {"/tasks": "text=&cwd=/tmp",
          "/projects": "name=Shop&dir1=/tmp",
          "/study": "topic=fsrs&from=task-a&back=/view/aaaa",
          "/cards": "id=c-nosuch&do=keep&back=/c/learn/review",
-         "/kanban": "action=add&title=Plan+the+week&column=ready"}
+         "/kanban": "action=add&title=Plan+the+week&column=ready",
+         "/bugs": "text=&action=backlog"}
 STREAMS = ["/fleet/events"]
 # payload.ts types the app builds itself, never read off the wire
 CLIENT_ONLY_INTERFACES = {"Earlier"}

@@ -19,6 +19,17 @@ import { ItemGraph } from './Item';
 import { useServer } from './server';
 import './kanban.css';
 
+/** A bug report's picture of the screen, kept beside the board ("picture: /bugs/<card>.jpg"), or ''. */
+export function reportPicture(note: string): string {
+  return /^picture: (\/bugs\/[0-9a-f]{6}\.(?:jpg|png))$/m.exec(note || '')?.[1] || '';
+}
+
+// A bug report's card says where it came from on a line of its own ("— from kitchen · bug report",
+// runnerlib/bugs.py); the card shows it as a quiet line under the note's first line.
+export function reportedFrom(note: string): string {
+  return /^— (from .+ · bug report)$/m.exec(note || '')?.[1] || '';
+}
+
 /** "3 runs · 1 your turn · 1 working · 1 done", leaving out what is zero. */
 export function tallyText(t: CardTally): string {
   if (!t.runs) return 'no runs yet';
@@ -111,6 +122,11 @@ export function CardBlock({ card, fleet, home, pages, onCards, cadre, folder, op
       )}
       <div className="inside">
         {card.note && <p className="meta wnote">{card.note.split('\n')[0]}</p>}
+        {reportedFrom(card.note) && <p className="wfrom">{reportedFrom(card.note)}</p>}
+        {reportPicture(card.note) && (
+          <a className="wshot" href={reportPicture(card.note)} target="_blank" rel="noreferrer">
+            <img src={reportPicture(card.note)} alt="The screen as the bug report was sent" loading="lazy" /></a>
+        )}
         <div className="grp">{runs.length ? 'Runs for this card, as the tree that made them' : 'Nothing has run for this card yet'}</div>
         {runs.map((r) => {
           // the run's own tree, less the sessions that are runs on a card of their own
