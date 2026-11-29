@@ -1,0 +1,57 @@
+{
+  "about": "A dialogue with one agent session, in the board's own shape. Native rewrite of cadre-runner config/actions-dialogue.json. The ask is a command on cadre/tasks; a page response is an answer from the page system, in HITL's outbox shape (namespace hitl, topic annotations, key the page, data: page, round, owner, agent, submission, verdict).",
+  "actions": [
+    {
+      "name": "task-requested",
+      "why": "The ask. Once only: a re-sent ask on the same key finds a signal already there.",
+      "if": {"namespace": "cadre", "topic": "tasks", "kind": "command",
+             "where": [{"op": "eq", "field": "command", "value": "task"},
+                       {"op": "no_event", "kind": "signal"}]},
+      "then": [
+        {"do": "run_agent", "agent": "task", "cwd": "{cwd}",
+         "params": {"task": "{data.task}", "task_text": "{data.task_text}"}},
+        {"do": "write_event",
+         "event": {"kind": "signal", "state": "started", "detail": "round 1: the agent writes the page",
+                   "data": {"agent": "task", "task": "{data.task}"}}}
+      ]
+    },
+    {
+      "name": "task-started-on-an-agent",
+      "why": "An ask that names its agent (a study session starts on the tutor). Same once-only guard.",
+      "if": {"namespace": "cadre", "topic": "tasks", "kind": "command",
+             "where": [{"op": "eq", "field": "command", "value": "task:start"},
+                       {"op": "no_event", "kind": "signal"}]},
+      "then": [
+        {"do": "run_agent", "agent": "{data.agent}", "cwd": "{cwd}",
+         "params": {"task": "{data.task}", "task_text": "{data.task_text}"}},
+        {"do": "write_event",
+         "event": {"kind": "signal", "state": "started", "detail": "round 1: the agent writes the page",
+                   "data": {"agent": "{data.agent}", "task": "{data.task}"}}}
+      ]
+    },
+    {
+      "name": "page-notes-resume-the-agent",
+      "why": "The person answered the page with notes: the agent the page names takes the next turn, resuming its session.",
+      "if": {"namespace": "hitl", "topic": "annotations", "kind": "answer",
+             "where": [{"op": "eq", "field": "data.verdict", "value": "continue"}]},
+      "then": [
+        {"do": "run_agent", "agent": "{data.agent}",
+         "params": {"resume": "session", "page": "{data.page}", "round": "{data.round}",
+                    "feedback": "{answer}"}}
+      ]
+    },
+    {
+      "name": "page-approved",
+      "why": "Approved: the dialogue is over. Nothing more runs; the person is told.",
+      "if": {"namespace": "hitl", "topic": "annotations", "kind": "answer",
+             "where": [{"op": "eq", "field": "data.verdict", "value": "approve"}]},
+      "then": [
+        {"do": "write_event",
+         "event": {"kind": "signal", "state": "finished", "detail": "approved",
+                   "data": {"page": "{data.page}"}}},
+        {"do": "show_person", "summary": "{data.page} approved: done"}
+      ],
+      "max_depth": 4
+    }
+  ]
+}

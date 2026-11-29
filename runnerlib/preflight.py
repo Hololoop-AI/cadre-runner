@@ -149,6 +149,22 @@ def check_rust_board() -> Check:
         return Check("board writable", False, f"Rust board at {c.path}: {e}")
 
 
+def check_rust_actions() -> Check:
+    """With `board = "rust"`: every native action file's actions are saved on
+    the board, so the board's engine fires what the runner expects."""
+    from . import rboard, rust_board
+    names = ", ".join(p.name for p in rust_board.ACTION_FILES)
+    try:
+        missing = rust_board.missing_actions()
+    except rboard.BoardError as e:
+        return Check("board actions", False, f"{e} (a board built without the engine?)")
+    if missing:
+        return Check("board actions", False,
+                     f"not saved on the board: {', '.join(missing)} — blackboard actions "
+                     f"install {' '.join(str(p) for p in rust_board.ACTION_FILES)} --start head")
+    return Check("board actions", True, f"saved on the board: {names}")
+
+
 def check_claude(cfg=None) -> Check:
     binary = (getattr(cfg, "claude", None) or {}).get("bin", "claude")
     found = shutil.which(binary)
@@ -217,7 +233,10 @@ def run(data_dir: Path, cfg=None, seed: bool = True, skip_tools: bool = False
     checks = check_nodes(data_dir, cfg, seed=seed)
     checks += check_actions(data_dir)
     from . import rust_board
-    checks.append(check_rust_board() if rust_board.enabled(cfg) else check_board(data_dir))
+    if rust_board.enabled(cfg):
+        checks += [check_rust_board(), check_rust_actions()]
+    else:
+        checks.append(check_board(data_dir))
     if not skip_tools:
         checks.append(check_claude(cfg))
         checks.append(check_surface_cli())

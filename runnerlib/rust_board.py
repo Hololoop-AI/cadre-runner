@@ -18,8 +18,8 @@ What the runner writes, native (blackboard/tests/fixtures/actions/*.json):
     an agent's handoff cadre/tasks/task:<id> command "handoff", cwd,
                       data: agent (the node), task, page, from, by, feedback,
                       surface_prev, iteration
-    a page response   hitl/annotations/<page path>  answer (the driver's words),
-                      in HITL's outbox shape: data page, round, owner, agent,
+    a page response   hitl/annotations/<page id>  answer (the driver's words),
+                      in HITL's outbox shape: data page, file, round, owner, agent,
                       submission, verdict (continue | approve | handoff), plus
                       next (handoff), task, cwd, iteration, surface_prev, closing
     a run's life      signal started | finished | failed on the run's route
@@ -33,11 +33,19 @@ readers keep one shape: command -> {target, cwd}, signal -> {status, note},
 notified -> notify {message}, every data field beside them.
 """
 
+import json
 import os
 import socket
 import uuid
+from pathlib import Path
 
 from . import rboard
+
+#: The runner's action files in the board's own shape, installed on the Rust
+#: board with `blackboard actions install <these> --start head` (copied from
+#: blackboard tests/fixtures/actions/, where they are checked).
+ACTION_FILES = tuple(sorted((Path(__file__).resolve().parent.parent / "config"
+                             / "rust-board").glob("actions-*.json")))
 
 NAMESPACE = "cadre"
 TASKS_TOPIC = "tasks"
@@ -88,12 +96,16 @@ def task_command(task_id: str, command: str, cwd: str, data: dict, *, c=None) ->
 
 
 def page_answer(page: str, verdict: str, answer: str, data: dict, *, c=None) -> dict:
-    """A page response, as HITL's outbox writes one. `answer` is the driver's
-    words; the board refuses an empty one, so a verdict with no notes says so."""
+    """A page response, as HITL's outbox writes one: keyed by the page's id
+    (the one hitl's silent copy uses, runnerlib/hitl_copy.page_id), with the
+    file itself in data.file. `answer` is the driver's words; the board
+    refuses an empty one, so a verdict with no notes says so."""
+    from .hitl_copy import page_id
     submission = uuid.uuid4().hex
-    body = _text({"page": page, "owner": "cadre", "submission": submission,
-                  "verdict": verdict, **data})
-    return (c or client()).emit(PAGES_NAMESPACE, PAGES_TOPIC, str(page), "answer",
+    pid = page_id(page)
+    body = _text({"page": pid, "file": str(page), "owner": "cadre",
+                  "submission": submission, "verdict": verdict, **data})
+    return (c or client()).emit(PAGES_NAMESPACE, PAGES_TOPIC, pid, "answer",
                                 {"answer": answer.strip() or f"({verdict}, with no notes)"},
                                 who=who(), data=body,
                                 idempotency_key=f"page:{submission}")
@@ -120,6 +132,13 @@ def heartbeat(namespace: str, topic: str, key: str, *, c=None) -> dict:
 
 
 # --------------------------------------------------------------------------- reads
+
+
+def missing_actions(*, c=None) -> list[str]:
+    """Actions in ACTION_FILES that the board does not have saved."""
+    want = [a["name"] for f in ACTION_FILES for a in json.loads(f.read_text())["actions"]]
+    have = {a["name"] for a in (c or client()).actions()}
+    return [n for n in want if n not in have]
 
 
 def task_events(task_id: str, kind: str = "", *, c=None) -> list[dict]:

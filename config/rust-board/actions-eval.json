@@ -1,0 +1,40 @@
+{
+  "about": "An eval run: a fixture is built, judged, and reported to a person. Native rewrite of cadre-runner config/actions-eval.json; no agent CLI, no GitHub.",
+  "actions": [
+    {
+      "name": "eval-requested",
+      "if": {"namespace": "cadre", "topic": "evals", "kind": "command",
+             "where": [{"op": "eq", "field": "command", "value": "eval"},
+                       {"op": "no_event", "kind": "signal"}]},
+      "then": [
+        {"do": "run_command", "id": "fixture", "timeout_s": 600,
+         "argv": ["python3", "evals/run_fixture.py", "--story", "{data.story}", "--out", "{data.out}"]},
+        {"do": "write_event",
+         "event": {"kind": "signal", "state": "finished",
+                   "data": {"stage": "eval-fixture", "story": "{data.story}",
+                            "artifact": "{steps.fixture.stdout}"}}}
+      ]
+    },
+    {
+      "name": "fixture-done-to-judge",
+      "if": {"namespace": "cadre", "topic": "evals", "kind": "signal",
+             "where": [{"op": "eq", "field": "state", "value": "finished"},
+                       {"op": "eq", "field": "data.stage", "value": "eval-fixture"}]},
+      "then": [
+        {"do": "run_agent", "agent": "eval-judge-spec",
+         "params": {"story": "{data.story}", "artifact": "{data.artifact}"}}
+      ]
+    },
+    {
+      "name": "judge-done-to-report",
+      "if": {"namespace": "cadre", "topic": "evals", "kind": "signal",
+             "where": [{"op": "eq", "field": "state", "value": "finished"},
+                       {"op": "eq", "field": "data.stage", "value": "eval-judge"}]},
+      "then": [
+        {"do": "show_person", "summary": "Eval judged: {data.story}: {detail}",
+         "detail": {"story": "{data.story}", "artifact": "{data.artifact}"}}
+      ],
+      "max_depth": 4
+    }
+  ]
+}

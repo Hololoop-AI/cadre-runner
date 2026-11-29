@@ -114,7 +114,7 @@ def test_page_notes_resume_the_session_of_the_node_that_built_the_page(engine_bo
     assert second["extra_vars"]["iteration"] == "2"
     assert second["extra_vars"]["surface_prev"].endswith("-r1.html")
     [started] = signals(engine_board, namespace="hitl")
-    assert started["key"] == str(page) and started["state"] == "started"
+    assert started["key"] == page.stem and started["state"] == "started"
 
 
 def test_a_page_handed_to_implement_starts_implement_with_the_notes(engine_board, tmp_path):
@@ -171,3 +171,40 @@ def test_the_python_engine_does_not_run_with_the_rust_board(engine_board, tmp_pa
                         lambda *a: (_ for _ in ()).throw(AssertionError("python engine ran")))
     engine_seam.tick_pass(cfg, FakeReg(), print, Turns())
     assert not (tmp_path / "board.db").exists()
+
+
+def test_the_native_action_files_load_and_preflight_sees_them_installed(engine_board, tmp_path):
+    import json
+    from runnerlib import preflight
+    assert [p.name for p in rust_board.ACTION_FILES] == \
+        ["actions-dialogue.json", "actions-eval.json", "actions-handoff.json"]
+    assert preflight.check_rust_actions().ok is False
+    for f in rust_board.ACTION_FILES:
+        engine_board.install_actions(json.loads(f.read_text())["actions"], start="head")
+    assert rust_board.missing_actions() == []
+    assert preflight.check_rust_actions().ok and preflight.check_rust_board().ok
+
+
+def test_a_whole_dialogue_on_the_native_actions(engine_board, tmp_path):
+    """Ask, notes, approve-and-hand-to, through the shipped native files."""
+    import json
+    for f in rust_board.ACTION_FILES:
+        engine_board.install_actions(json.loads(f.read_text())["actions"], start="head")
+    cfg, reg, turns = rust_cfg(tmp_path), FakeReg(), Turns()
+    task_id = tasks.submit_task(cfg, "x", cwd=str(tmp_path))
+    wait_for_run(engine_board)
+    engine_seam.tick_pass(cfg, reg, print, turns)
+    turns.end(reg, task_id)
+    page = tmp_path / f"task-{task_id}.html"
+    page.write_text("<html><body>r1</body></html>")
+    tasks.write_feedback(cfg, reg, task_id, str(tmp_path), [{"text": "more"}], page=page)
+    wait_for_run(engine_board)
+    engine_seam.tick_pass(cfg, reg, print, turns)
+    turns.end(reg, task_id)
+    tasks.write_handoff(cfg, reg, task_id, "implement", str(page), [])
+    wait_for_run(engine_board)
+    engine_seam.tick_pass(cfg, reg, print, turns)
+    assert [a["stage"] for a in turns.actions] == ["task", "task", "implement"]
+    fired = [f["action"] for f in engine_board.firings()]
+    assert fired == ["task-requested", "page-notes-resume-the-agent", "page-handed-to-an-agent"]
+    assert all(f["outcome"] == "fired" for f in engine_board.firings())

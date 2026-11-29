@@ -1,0 +1,25 @@
+{
+  "about": "The handoff: one event names the agent that takes the work next. Native rewrite of cadre-runner config/actions-handoff.json.",
+  "actions": [
+    {
+      "name": "page-handed-to-an-agent",
+      "why": "The person approved and picked who takes it next on the page.",
+      "if": {"namespace": "hitl", "topic": "annotations", "kind": "answer",
+             "where": [{"op": "eq", "field": "data.verdict", "value": "handoff"}]},
+      "then": [
+        {"do": "run_agent", "agent": "{data.next}",
+         "params": {"page": "{data.page}", "feedback": "{answer}", "from": "{data.agent}"}}
+      ]
+    },
+    {
+      "name": "agent-handed-to-an-agent",
+      "why": "An agent handed the work on itself.",
+      "if": {"namespace": "cadre", "topic": "tasks", "kind": "command",
+             "where": [{"op": "eq", "field": "command", "value": "handoff"}]},
+      "then": [
+        {"do": "run_agent", "agent": "{data.agent}", "cwd": "{cwd}",
+         "params": {"task": "{data.task}", "page": "{data.page}", "from": "{who.source}"}}
+      ]
+    }
+  ]
+}

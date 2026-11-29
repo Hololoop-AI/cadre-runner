@@ -53,11 +53,12 @@ def test_page_notes_are_an_answer_in_hitls_outbox_shape(engine_board, tmp_path):
     tasks.write_feedback(cfg, reg, "t1", str(tmp_path),
                          [{"anchor": "Option B", "text": "go with B"}], page=page)
     [ev] = engine_board.read(namespace="hitl", topic="annotations", kind="answer")
-    assert ev["key"] == str(page) and "go with B" in ev["answer"]
+    assert ev["key"] == "task-t1" and "go with B" in ev["answer"]
     d = ev["data"]
     assert (d["verdict"], d["agent"], d["task"], d["round"], d["iteration"]) == \
         ("continue", "implement", "t1", "1", "2")
-    assert d["page"] == str(page) and d["owner"] == "cadre" and d["submission"]
+    assert d["page"] == "task-t1" and d["file"] == str(page)
+    assert d["owner"] == "cadre" and d["submission"]
     assert d["surface_prev"].endswith("task-t1-r1.html")
 
 
@@ -65,7 +66,8 @@ def test_approve_is_an_answer_and_is_what_approved_reads(engine_board, tmp_path)
     cfg = rust_cfg(tmp_path)
     tasks.write_verdict(cfg, "t1", "approve", page="/p/task-t1.html", node="task")
     [ev] = engine_board.read(namespace="hitl", kind="answer")
-    assert ev["data"]["verdict"] == "approve" and ev["data"]["page"] == "/p/task-t1.html"
+    assert ev["data"]["verdict"] == "approve" and ev["data"]["page"] == "task-t1"
+    assert ev["data"]["file"] == "/p/task-t1.html"
     assert rust_board.approved(["t1", "t2"]) == {"t1"}
 
 
