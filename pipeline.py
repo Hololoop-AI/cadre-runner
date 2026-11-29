@@ -22,6 +22,7 @@ from runnerlib import cadres as cadres_mod
 from runnerlib import codestamp
 from runnerlib import records as records_mod
 from runnerlib import conversations
+from runnerlib import hitl_copy
 from runnerlib import engine_seam
 from runnerlib import library as library_mod
 from runnerlib import skillstore as skillstore_mod
@@ -605,6 +606,10 @@ def _reap_round(cfg, rec, task_id, run, ok, result, art):
     rec["last_result"] = (result or "")[:500]
     log(f"{task_id}: turn {run.get('iteration')} "
         f"{'done' if ok else 'FAILED'} — {(result or '')[:200]}")
+    if ok and art and art.exists() and not surface_mod.is_placeholder(art):
+        # The silent copy: hitl stores the round too. Background, never raises.
+        hitl_copy.publish(cfg, art, log, owner="cadre",
+                          agent=rec.get("node") or "task", title=rec.get("title"))
     if rec.pop("closing", False):
         # The driver approved AND annotated: this turn existed only to
         # act on those last words and write the decision onto the page.
