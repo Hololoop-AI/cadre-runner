@@ -149,3 +149,25 @@ def test_a_round_and_the_notes_on_it_are_stored_in_hitl():
     assert "tighten this" in notes
     assert "hitl copy: round of task-task-demo stored" in said
     assert "hitl copy: 1 note(s) on task-task-demo stored" in said
+
+
+@pytest.mark.skipif(not HITL.is_file(), reason="no hitl build")
+def test_notes_on_a_page_hitl_has_no_round_of_bring_the_page_with_them():
+    d = scratch()
+    proc = hitl_server(d)
+    try:
+        page = d / "task-task-adopted.html"
+        page.write_text("<main><h1>Opened before the copy</h1></main>")
+        said = []
+
+        hitl_copy.annotate(OnCfg(d), page, [{"prompt": "is this right?"}], said.append)
+        hitl_copy.wait()
+
+        stored = hitl(d, "page", "task-task-adopted")
+        notes = hitl(d, "annotations", "task-task-adopted", "--round", "1")
+    finally:
+        proc.terminate()
+        proc.wait()
+    assert said == ["hitl copy: first round of task-task-adopted stored",
+                    "hitl copy: 1 note(s) on task-task-adopted stored"]
+    assert "latest_round: 1" in stored and "is this right?" in notes

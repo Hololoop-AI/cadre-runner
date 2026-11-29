@@ -81,22 +81,30 @@ def _bin(cfg) -> str:
     return str(own) if own.is_file() else "hitl"
 
 
-def _call(cfg, args: list[str], stdin: bytes, what: str, log) -> bool:
-    """Run one hitl command; log what happened. Never raises."""
+# hitl's exit code for "no such page" (axi NOT_FOUND).
+NOT_FOUND = 3
+
+
+def _call(cfg, args: list[str], stdin: bytes, what: str, log, quiet: tuple = ()) -> int:
+    """Run one hitl command; log what happened. Never raises. Returns the
+    exit code (0 stored, -1 could not run); a code in `quiet` is not logged,
+    for a caller that handles it."""
     try:
         r = subprocess.run([_bin(cfg), *args], input=stdin, capture_output=True,
                            timeout=TIMEOUT,
                            env={**os.environ, "HITL_SOCKET": str(socket(cfg))})
     except Exception as e:
         log(f"hitl copy: {what} not stored: {e}")
-        return False
+        return -1
+    if r.returncode in quiet:
+        return r.returncode
     if r.returncode != 0:
         said = (r.stderr or r.stdout or b"").decode(errors="replace").strip().splitlines()
         log(f"hitl copy: {what} not stored (exit {r.returncode})"
             + (f": {said[0]}" if said else ""))
-        return False
+        return r.returncode
     log(f"hitl copy: {what} stored")
-    return True
+    return 0
 
 
 def _run_jobs() -> None:
@@ -172,7 +180,21 @@ def annotate(cfg, page, prompts: list, log) -> None:
         if not notes or _skip(cfg, f"{len(notes)} note(s) on {pid}", log):
             return
         body = json.dumps(notes).encode()
-        _submit(lambda: _call(cfg, ["annotate", pid, "-", "--round", "latest"], body,
-                              f"{len(notes)} note(s) on {pid}", log))
+        # A page hitl has no round of (one adopted, or opened before the copy
+        # was on) gets the file as it is now as its first round, so its notes
+        # have somewhere to land instead of failing every batch.
+        html = Path(page).read_bytes() if Path(page).is_file() else None
+        what = f"{len(notes)} note(s) on {pid}"
+        args = ["annotate", pid, "-", "--round", "latest"]
+
+        def job():
+            code = _call(cfg, args, body, what, log, quiet=(NOT_FOUND,) if html else ())
+            if code != NOT_FOUND or html is None:
+                return
+            if _call(cfg, ["publish", pid, "-", "--owner", "cadre"], html,
+                     f"first round of {pid}", log) == 0:
+                _call(cfg, args, body, what, log)
+
+        _submit(job)
     except Exception as e:
         log(f"hitl copy: notes on {Path(str(page)).name} not stored: {e}")
