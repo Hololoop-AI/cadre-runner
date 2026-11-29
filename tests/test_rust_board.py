@@ -114,3 +114,14 @@ def test_a_carried_event_keeps_its_python_id_and_shape():
 def test_no_board_is_no_requests_and_no_events(tmp_path, monkeypatch):
     monkeypatch.setenv("BLACKBOARD_SOCKET", str(tmp_path / "none.sock"))
     assert rust_board.recent() == [] and rust_board.task_requests() == ([], {})
+
+
+def test_the_writes_return_the_event_in_the_python_shape(engine_board, tmp_path):
+    cfg, reg = rust_cfg(tmp_path), FakeReg()
+    tasks.seed(cfg.data_dir, cfg)
+    ev = tasks.write_feedback(cfg, reg, "t1", str(tmp_path), [{"text": "more"}])
+    assert ev["payload"]["iteration"] == "2" and ev["payload"]["verdict"] == "continue"
+    assert tasks.write_verdict(cfg, "t1", "approve")["payload"]["verdict"] == "approve"
+    tasks.record(reg, "t1")["cwd"] = str(tmp_path)
+    ev = tasks.write_handoff(cfg, reg, "t1", "implement", "/p/x.html", [], by="agent")
+    assert ev["payload"]["target"] == "handoff" and ev["payload"]["agent"] == "implement"

@@ -541,7 +541,8 @@ def write_feedback(cfg, reg, task_id: str, cwd: str, notes: list[dict],
              "cwd": cwd or rec.get("cwd") or "", "iteration": str(rec["iteration"]),
              "surface_prev": str(kept) if kept else "", "closing": "1" if closing else ""})
         wake.notify(cfg, "command")
-        return out
+        # Callers read the Python board's shape (ev["payload"]).
+        return rust_board.as_python(out)
     # The feedback goes BACK through the node that built the page, whichever
     # one that is: `node` names it, and the one feedback action starts it.
     return _command(cfg, task_id,
@@ -576,7 +577,8 @@ def write_verdict(cfg, task_id: str, verdict: str, page=None, node=None) -> dict
             str(page or default_page(cfg, task_id)), verdict, verdict,
             {"agent": node or NODE, "task": task_id})
         wake.notify(cfg, "command")
-        return out
+        # Callers read the Python board's shape (ev["payload"]).
+        return rust_board.as_python(out)
     out = _command(cfg, task_id,
                    {"target": TARGET_VERDICT, "task": task_id, "story": task_id,
                     "verdict": verdict})
@@ -699,7 +701,8 @@ def write_handoff(cfg, reg, task_id: str, node: str, page: str, notes: list[dict
                 page, rust_board.HANDOFF, feedback,
                 {**common, "next": node, "agent": rec.get("node") or NODE})
         wake.notify(cfg, "command")
-        return out
+        # Callers read the Python board's shape (ev["payload"]).
+        return rust_board.as_python(out)
     return _command(cfg, task_id,
                     {"target": TARGET_HANDOFF, "node": node,
                      "from": rec.get("node") or NODE, "by": by,
