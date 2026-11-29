@@ -51,6 +51,17 @@ def enabled(cfg) -> bool:
     return socket(cfg).is_socket()
 
 
+def _skip(cfg, what: str, log) -> bool:
+    """True when there is no copy to make. Where hitl is installed but not
+    serving (its socket goes when the unit stops), the miss is logged, so an
+    outage shows which rounds and notes hitl does not have."""
+    if enabled(cfg):
+        return False
+    if (home(cfg) / "hitl").is_file():
+        log(f"hitl copy: {what} not stored: hitl is not running ({socket(cfg)} is missing)")
+    return True
+
+
 def page_id(path) -> str:
     return _NOT_ID.sub("-", Path(path).stem)[:200] or "page"
 
@@ -108,10 +119,10 @@ def publish(cfg, page, log, *, owner: str, agent: str | None = None,
             title: str | None = None) -> None:
     """Copy the page file as its next round in hitl, in the background."""
     try:
-        if not enabled(cfg):
+        pid = page_id(page)
+        if _skip(cfg, f"round of {pid}", log):
             return
         html = Path(page).read_bytes()      # now: the file is rewritten next round
-        pid = page_id(page)
         args = ["publish", pid, "-", "--owner", owner or "cadre"]
         if agent:
             args += ["--agent", agent]
@@ -146,12 +157,10 @@ def annotate(cfg, page, prompts: list, log) -> None:
     """Copy one batch of the driver's notes onto the page's newest round in
     hitl, in the background."""
     try:
-        if not enabled(cfg):
-            return
         notes = to_annotations(prompts)
-        if not notes:
-            return
         pid = page_id(page)
+        if not notes or _skip(cfg, f"{len(notes)} note(s) on {pid}", log):
+            return
         body = json.dumps(notes).encode()
         _submit(lambda: _call(cfg, ["annotate", pid, "-", "--round", "latest"], body,
                               f"{len(notes)} note(s) on {pid}", log))

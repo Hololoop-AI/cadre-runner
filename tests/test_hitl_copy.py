@@ -66,6 +66,23 @@ def test_with_no_hitl_server_nothing_is_copied_and_nothing_breaks():
     assert said == []
 
 
+def test_a_hitl_that_is_installed_but_stopped_is_a_log_line_per_miss():
+    d = scratch()
+    (d / "hitl").mkdir()
+    (d / "hitl" / "hitl").write_text("")
+    page = d / "task-task-demo.html"
+    page.write_text("<p>hi</p>")
+    said = []
+
+    hitl_copy.publish(FakeCfg(d), page, said.append, owner="cadre")
+    hitl_copy.annotate(FakeCfg(d), page, [{"prompt": "x"}], said.append)
+
+    assert [s.split(": hitl")[0] for s in said] == [
+        "hitl copy: round of task-task-demo not stored",
+        "hitl copy: 1 note(s) on task-task-demo not stored"]
+    assert all("hitl is not running" in s for s in said)
+
+
 def test_a_hitl_that_fails_is_a_log_line_not_an_error():
     d = scratch()
     home = d / "hitl"
