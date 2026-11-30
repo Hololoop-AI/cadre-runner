@@ -15,6 +15,16 @@ All notable changes to Cadre are recorded here. The format follows
   screen never flashes. On a phone the tabs are one row that scrolls sideways.
 - Pages say when they were written, beside the round, and link the sections
   and references they mention.
+- On the Rust board with `[hitl] enabled`, the driver's answer on a page
+  (notes, approve, hand-to) goes to the board through hitl: one hitl
+  submission carrying the runner's data, which hitl's outbox writes. This
+  replaces the runner's own board answer and the separate silent copy of the
+  notes. When hitl cannot take it, the runner writes the same answer to the
+  board under hitl's key, keeps it, and sends it to hitl with the same id once
+  hitl is back.
+- On the Rust board, a run is accepted only once its turn is saved, so a
+  runner stopped mid-pass no longer loses it: the run is claimed again after
+  its lease runs out, and one already started is not started twice.
 - Fleet: tooltips show after 300 ms; the board has find and opens a linked card
   (`?card=<id>`); ← back returns to the page you came from; a Done or Backlog
   card shows on its cadre's home while a run on it is working or came back

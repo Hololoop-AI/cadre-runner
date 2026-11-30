@@ -308,6 +308,12 @@ def cmd_run(cfg, args, single_pass=False):
             learn.tick(cfg, log)
         except Exception as e:
             log(f"ERROR learn tick: {e}")
+        # Answers hitl missed while it was down: the board has them (the
+        # runner wrote them itself); hitl gets them with their own ids.
+        try:
+            hitl_copy.resend_pending(cfg, log)
+        except Exception as e:
+            log(f"ERROR hitl resend: {e}")
         # ---- ENGINE SEAM (CADRE_ENGINE=1 | only) ----------------------------
         # engine.tick, and spawns executed through THIS module's _run_task.
         # Unset the flag: none of it runs, and nothing starts a turn.
