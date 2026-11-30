@@ -150,6 +150,6 @@ def test_newest_slices_an_older_board_that_answers_with_everything(monkeypatch):
 def test_an_approval_carried_from_board_db_counts(engine_board):
     # What the importer makes of the Python board's verdict: the task's own
     # command, target -> command, the payload's verdict in data.
-    rust_board.task_command("old", rust_board.CARRIED_VERDICT, "", {"verdict": "approve", "task": "old"})
-    rust_board.task_command("kept", rust_board.CARRIED_VERDICT, "", {"verdict": "continue", "task": "kept"})
+    rust_board.task_command("old", tasks.TARGET_VERDICT, "", {"verdict": "approve", "task": "old"})
+    rust_board.task_command("kept", tasks.TARGET_VERDICT, "", {"verdict": "continue", "task": "kept"})
     assert rust_board.approved(["old", "kept", "none"]) == {"old"}
