@@ -152,16 +152,30 @@ def agent_handoffs(task_id: str, *, c=None) -> int:
                if e.get("command") == HANDOFF and (e.get("data") or {}).get("by") == "agent")
 
 
+#: The Python board's verdict command (runnerlib/tasks.TARGET_VERDICT), as
+#: the importer carries it: command "task:verdict" on the task's own key,
+#: data.verdict beside it. Only approvals made before a board switched.
+CARRIED_VERDICT = "task:verdict"
+
+
 def approved(task_ids, *, c=None) -> set:
-    """Which of these tasks the driver approved: an approve answer on a page."""
+    """Which of these tasks the driver approved: an approve answer on a page,
+    or, for a board carried over from board.db, the approve verdict command
+    the Python board recorded on the task itself."""
     want = set(task_ids)
     if not want:
         return set()
+    cl = c or client()
     out = set()
-    for e in (c or client()).read(namespace=PAGES_NAMESPACE, topic=PAGES_TOPIC, kind="answer"):
+    for e in cl.read(namespace=PAGES_NAMESPACE, topic=PAGES_TOPIC, kind="answer"):
         d = e.get("data") or {}
         if d.get("verdict") == APPROVE and d.get("task") in want:
             out.add(d["task"])
+    for t in want - out:
+        if any(e.get("command") == CARRIED_VERDICT
+               and (e.get("data") or {}).get("verdict") == APPROVE
+               for e in task_events(t, "command", c=cl)):
+            out.add(t)
     return out
 
 
@@ -219,10 +233,10 @@ def recent(limit: int = 100, *, c=None) -> list[dict]:
     """The newest `limit` events, newest first, in the Python shape: the
     fleet's Blackboard screen. No board is no events, never an error."""
     try:
-        evs = (c or client()).read()
+        evs = (c or client()).newest(max(1, min(int(limit), 500)))
     except rboard.BoardError:
         return []
-    return [as_python(e) for e in reversed(evs[-max(1, min(int(limit), 500)):])]
+    return [as_python(e) for e in evs]
 
 
 def task_requests(*, c=None) -> tuple[list[dict], dict]:

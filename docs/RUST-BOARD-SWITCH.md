@@ -28,7 +28,10 @@ The setting is `[runner] board = "rust"` (runnerlib/rust_board.py).
    PR #3, `feat/action-engine` at `f8bb105` or later) copied to
    `~/.local/cadre-green-bin/blackboard`, as amber has it in
    `~/.local/cadre-amber-bin/`. The machine's own `blackboard` on PATH has no
-   engine (`actions` answers 404 no_actions).
+   engine (`actions` answers 404 no_actions). A large board also needs the
+   build to answer `GET /v1/events?newest=` (blackboard
+   `feat/read-newest-page`): without it the fleet's Blackboard screen reads
+   every event, and shows an empty board when that takes over 5 seconds.
 3. **Green gets its own board socket.** Green's units have no
    `BLACKBOARD_SOCKET` today, so the runner would default to
    `$XDG_RUNTIME_DIR/qadre/blackboard.sock`: the machine's live board, which

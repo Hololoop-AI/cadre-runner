@@ -125,3 +125,31 @@ def test_the_writes_return_the_event_in_the_python_shape(engine_board, tmp_path)
     tasks.record(reg, "t1")["cwd"] = str(tmp_path)
     ev = tasks.write_handoff(cfg, reg, "t1", "implement", "/p/x.html", [], by="agent")
     assert ev["payload"]["target"] == "handoff" and ev["payload"]["agent"] == "implement"
+
+
+def test_recent_asks_the_board_for_one_page_newest_first(engine_board, tmp_path):
+    for i in range(5):
+        rust_board.heartbeat("cadre", "runner", f"beat-{i}")
+    page = rust_board.recent(3)
+    assert [e["key"] for e in page] == ["beat-4", "beat-3", "beat-2"]
+    older = engine_board.newest(3, before=page[-1]["seq"])
+    assert [e["key"] for e in older] == ["beat-1", "beat-0"]
+
+
+def test_newest_slices_an_older_board_that_answers_with_everything(monkeypatch):
+    from runnerlib import rboard
+    asked = []
+    everything = [{"seq": s} for s in range(1, 8)]          # oldest first, as before `newest`
+    monkeypatch.setattr(rboard.Client, "_call", lambda self, m, url, body=None: asked.append(url) or everything)
+    c = rboard.Client("/nowhere.sock")
+    assert [e["seq"] for e in c.newest(3)] == [7, 6, 5]
+    assert [e["seq"] for e in c.newest(3, before=5)] == [4, 3, 2]
+    assert "newest=3" in asked[0] and "before=5" in asked[1]
+
+
+def test_an_approval_carried_from_board_db_counts(engine_board):
+    # What the importer makes of the Python board's verdict: the task's own
+    # command, target -> command, the payload's verdict in data.
+    rust_board.task_command("old", tasks.TARGET_VERDICT, "", {"verdict": "approve", "task": "old"})
+    rust_board.task_command("kept", tasks.TARGET_VERDICT, "", {"verdict": "continue", "task": "kept"})
+    assert rust_board.approved(["old", "kept", "none"]) == {"old"}
