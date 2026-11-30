@@ -13,6 +13,8 @@ status_port = 8181                 # CADRE_STATUS_BIND / CADRE_STATUS_PORT overr
 # allowed_hosts = ["box.example.internal"]  # names other machines reach this page by;
                                    # default: worked out from the bind (+ `tailscale status` if installed)
 # machine_name = "box-1"           # what other fleets call this machine; default: Tailscale name, else hostname
+# board = "rust"                   # the Rust board ($BLACKBOARD_SOCKET) and its engine, not board.db
+                                   # and the Python engine; default "python" (runnerlib/rust_board.py)
 
 # Other machines' Cadre backends shown on this fleet page, each read through
 # its /api/fleet (docs/DIALOGUE-SETUP.md, "More than one machine").

@@ -30,6 +30,10 @@ DEFAULTS = {
         "allowed_hosts": [],
         # What other fleets call this machine. Empty = its tailnet name.
         "machine_name": "",
+        # Which board the runner uses (runnerlib/rust_board.py): "python",
+        # its own board.db and the Python engine; or "rust", the Rust board
+        # (`blackboard serve` at $BLACKBOARD_SOCKET) and its engine.
+        "board": "python",
     },
     "claude": {
         "bin": "claude",
@@ -43,6 +47,15 @@ DEFAULTS = {
     },
     "limits": {
         "max_rounds_per_stage": 5,
+    },
+    # The hitl silent copy (runnerlib/hitl_copy.py): every page round and
+    # every batch of notes is also stored in hitl. Off unless switched on.
+    # `socket` and `bin` empty = <data_dir>/hitl/hitl.sock and
+    # <data_dir>/hitl/hitl (else `hitl` on PATH).
+    "hitl": {
+        "enabled": False,
+        "socket": "",
+        "bin": "",
     },
     # Cards (runnerlib/cards.py). "personal": this machine's own deck, kept
     # OUTSIDE every backend's data so nothing personal lands in team data;
@@ -80,6 +93,7 @@ class Config:
         # has to be expressible per stage, not just the model.
         self.stage_effort = raw.get("claude", {}).get("stage_effort", {})
         self.learning = merged["learning"]
+        self.hitl = merged["hitl"]
 
     @property
     def cards_dir(self) -> Path:

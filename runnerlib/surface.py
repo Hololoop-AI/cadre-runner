@@ -36,6 +36,7 @@ from html import escape
 from pathlib import Path
 
 from . import board_events
+from . import hitl_copy
 from . import page_target
 from . import theme as theme_mod
 from .conversations import THREAD_KINDS
@@ -637,6 +638,8 @@ def _handle_poll(cfg, reg, log, path: str, meta: dict, raw: str) -> None:
             log(f"surface: session ended from browser for {Path(path).name}")
     if not had_prompts:
         return
+    # The silent copy: hitl stores the batch as it came. Background, never raises.
+    hitl_copy.annotate(cfg, path, payload.get("prompts") or [], log)
     if not structured and not free:
         # Poll delivery consumes — a parse miss here would silently LOSE the
         # driver's feedback. Keep the raw capture and shout about it.
@@ -836,6 +839,7 @@ def _adopt_unowned(cfg, reg, log, sess: dict) -> None:
             log(f"surface: adoption poll failed for {Path(path).name}: {e}")
             continue
         payload, structured, free = _parse_feedback(raw, path)
+        hitl_copy.annotate(cfg, path, (payload or {}).get("prompts") or [], log)
         notes = [{"anchor": i.get("anchor") or "",
                   "text": (i.get("text") or "").strip(),
                   **({"section": i["section"]} if i.get("section") else {})}
@@ -1101,7 +1105,8 @@ def _task_bridge(cfg, reg, log, path: str, meta: dict, structured: list[dict],
                 f"closing turn resumes the session to act on them and record "
                 f"the decision on the page; the dialogue closes when it ends")
             return
-        tasks_mod.write_verdict(cfg, task_id, "approve")
+        tasks_mod.write_verdict(cfg, task_id, "approve", page=path,
+                                node=tasks_mod.record(reg, task_id).get("node"))
         log(f"surface: {task_id} approved via surface — dialogue closed")
         end_session(cfg, path, log)
         return

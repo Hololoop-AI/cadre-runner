@@ -89,3 +89,62 @@ def test_without_a_runtime_dir_the_socket_is_under_tmp(monkeypatch):
     got = rboard.default_socket()
     assert got.name == "blackboard.sock"
     assert got.parent.name in (f"qadre-{os.getuid()}", f"picatrix-{os.getuid()}")
+
+
+# -- the action engine's routes: a board built without the engine is skipped --
+
+ACTION = {"name": "ask-runs-an-agent",
+          "if": {"namespace": "cadre", "topic": "tasks", "kind": "command",
+                 "where": [{"op": "eq", "field": "command", "value": "task"}]},
+          "then": [{"do": "run_agent", "agent": "task", "cwd": "{cwd}",
+                    "params": {"task": "{data.task}"}}]}
+
+
+def test_actions_install_list_and_remove(engine_board):
+    assert engine_board.install_actions([ACTION], start="head") == ["ask-runs-an-agent"]
+    assert engine_board.install_actions([ACTION], start="head") == []
+    assert [a["name"] for a in engine_board.actions()] == ["ask-runs-an-agent"]
+    assert engine_board.remove_action("ask-runs-an-agent") is True
+    assert engine_board.remove_action("ask-runs-an-agent") is False
+    assert engine_board.actions() == []
+
+
+def test_a_bad_action_is_refused_in_the_boards_words(engine_board):
+    with pytest.raises(rboard.BoardRefused) as e:
+        engine_board.install_actions([{"name": "x", "if": {}, "then": [{"do": "nope"}]}])
+    assert e.value.status == 422
+
+
+def test_a_run_is_queued_claimed_once_and_accepted(engine_board):
+    import time
+    engine_board.install_actions([ACTION], start="head")
+    ev = engine_board.emit("cadre", "tasks", "task:t1", "command",
+                           {"command": "task", "cwd": "/tmp"}, who=WHO, data={"task": "t1"})
+    for _ in range(100):
+        if engine_board.runs(state="waiting"):
+            break
+        time.sleep(0.05)
+    run = engine_board.claim_run("cadre-runner", lease_ms=30_000)
+    assert run["agent"] == "task" and run["trigger_seq"] == ev["seq"]
+    assert run["params"] == {"task": "t1"} and run["cwd"] == "/tmp"
+    assert engine_board.claim_run("someone-else") is None
+    engine_board.accept_run("cadre-runner", run["id"])
+    assert [r["state"] for r in engine_board.runs()] == ["accepted"]
+    fired = engine_board.firings(action="ask-runs-an-agent", trigger_seq=ev["seq"])
+    assert len(fired) == 1 and fired[0]["runs"] == [run["id"]]
+    assert engine_board.firings(key="task:t1")[0]["trigger_seq"] == ev["seq"]
+
+
+def test_accepting_a_run_someone_else_holds_is_refused(engine_board):
+    import time
+    engine_board.install_actions([ACTION], start="head")
+    engine_board.emit("cadre", "tasks", "task:t2", "command",
+                      {"command": "task", "cwd": "/tmp"}, who=WHO, data={"task": "t2"})
+    for _ in range(100):
+        if engine_board.runs(state="waiting"):
+            break
+        time.sleep(0.05)
+    run = engine_board.claim_run("a", lease_ms=30_000)
+    with pytest.raises(rboard.BoardRefused) as e:
+        engine_board.accept_run("b", run["id"])
+    assert e.value.status == 409

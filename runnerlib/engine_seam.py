@@ -24,10 +24,10 @@ import shlex
 import sys
 from pathlib import Path
 
-from . import cadres, claude_run, engine, projects, skillstore
+from . import cadres, claude_run, engine, projects, rboard, rust_board, skillstore
 from . import runs as runs_mod
 from .blackboard import Board
-from .nodes import Nodes
+from .nodes import NodeError, Nodes
 
 CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
 
@@ -206,7 +206,13 @@ def reset():
 def tick_pass(cfg, reg, log, run_turn) -> dict:
     """One engine pass. `run_turn` is passed in rather than imported: the seam
     must not import pipeline.py (which imports the seam), and the daemon owns
-    the spawn machinery either way."""
+    the spawn machinery either way.
+
+    With `[runner] board = "rust"` the Python engine does not run at all: the
+    Rust board's engine fires the actions, and this pass takes the agent runs
+    they queued (`take_runs`)."""
+    if rust_board.enabled(cfg):
+        return take_runs(cfg, reg, log, run_turn)
     st = state(cfg)
     board, actions = st["board"], current_actions(st, log)
     # The node registry is re-opened every pass, never cached: `Nodes.__init__`
@@ -374,6 +380,9 @@ def run_task_spawn(cfg, reg, board: Board, log, run_turn, spec: dict, payload: d
         "node_version": spec["version"],
         "firing_id": spec.get("firing_id"),
         "correlation_id": spec.get("correlation_id"),
+        # The Rust board's agent run this turn is, when it is one: the reap
+        # writes its finished or failed event (`run_ended`).
+        **({"rust_run": spec["rust_run"]} if spec.get("rust_run") else {}),
         "extra_vars": extra,
         # Group crossover: sibling directories reach the session as extra
         # readable directories (`{dirs}` in the node's command).
@@ -414,7 +423,7 @@ def run_deferred(cfg, reg, board: Board, log, run_turn) -> int:
         if rec.get("active_runs") or not rec.get("deferred"):
             continue
         spec = rec["deferred"].pop(0)
-        payload = (board.get(spec["event_id"]) or {}).get("payload") or {}
+        payload = spec.get("payload") or (board.get(spec["event_id"]) or {}).get("payload") or {}
         prev = str(payload.get("surface_prev") or "")
         if payload.get("target") == tasks.TARGET_HANDOFF and prev:
             # The page the work was handed on from is finished: the agent
@@ -427,12 +436,193 @@ def run_deferred(cfg, reg, board: Board, log, run_turn) -> int:
                 break  # no free slot: it went back to the front; nothing else will fit
             started += 1
         except Exception as e:
-            board.write(NAMESPACE, TASKS_TOPIC, spec["key"], "signal",
-                        {"status": "failed", "stage": spec["node"], "story": task_id,
-                         "error": f"{type(e).__name__}: {e}"[:300]},
-                        correlation_id=spec.get("correlation_id"))
+            if spec.get("rust_run"):
+                _run_failed(spec["rust_run"], f"{type(e).__name__}: {e}", log)
+            else:
+                board.write(NAMESPACE, TASKS_TOPIC, spec["key"], "signal",
+                            {"status": "failed", "stage": spec["node"], "story": task_id,
+                             "error": f"{type(e).__name__}: {e}"[:300]},
+                            correlation_id=spec.get("correlation_id"))
             log(f"engine: deferred {spec['node']} for {task_id} failed — {e}")
     return started
+
+
+# --------------------------------------------------------------------------- the Rust board
+#
+# The Rust board's engine fires the actions (config/rust-board/*.json); a
+# `run_agent` step queues an agent run on the board instead of a spawn spec
+# in this process. Each pass takes the waiting runs: claim one, accept it (the
+# board is then done with it), turn it into the same spawn spec the Python
+# engine returned, and start it through the same `run_task_spawn`. The runner
+# writes the run's started, finished and failed events, on the run's route
+# with the trigger as their causal parent.
+
+#: Runs taken per pass at most; the rest wait for the next pass.
+MAX_RUNS_PER_PASS = 16
+
+_seeded: set = set()
+
+
+class RunRefused(Exception):
+    """An agent run this runner cannot start as a dialogue turn."""
+
+
+def _seed_once(cfg) -> None:
+    """What `state()` does once per process, minus opening board.db."""
+    from . import tasks
+    key = str(cfg.data_dir)
+    if key in _seeded:
+        return
+    cfg.data_dir.mkdir(parents=True, exist_ok=True)
+    os.environ["CADRE_DATA_DIR"] = str(cfg.data_dir)
+    tasks.seed(cfg.data_dir, cfg)
+    cadres.seed_defaults(cfg.data_dir)
+    _seeded.add(key)
+
+
+def take_runs(cfg, reg, log, run_turn) -> dict:
+    """One pass on the Rust board: parked turns first, then the waiting runs."""
+    _seed_once(cfg)
+    c = rust_board.client()
+    turn = _starts_runs(run_turn, log)
+    run_deferred(cfg, reg, None, log, turn)
+    taken = []
+    for _ in range(MAX_RUNS_PER_PASS):
+        try:
+            run = c.claim_run(rust_board.CONSUMER, rust_board.RUN_LEASE_MS)
+        except rboard.BoardError as e:
+            log(f"engine: no runs from the Rust board — {e}")
+            break
+        if not run:
+            break
+        try:
+            c.accept_run(rust_board.CONSUMER, run["id"])
+        except rboard.BoardRefused as e:
+            log(f"engine: run {run['id']} was taken by someone else — {e}")
+            continue
+        taken.append(run["id"])
+        try:
+            spec = run_spec(cfg, run, c)
+        except Exception as e:
+            _run_failed(_run_ref(run), f"{type(e).__name__}: {e}", log)
+            continue
+        log(f"engine: run {run['id']} of {run['action']} (trigger {run['trigger_seq']}) "
+            f"is a {spec['node']} turn for {spec['payload']['task']}")
+        try:
+            run_task_spawn(cfg, reg, None, log, turn, spec, spec["payload"])
+        except Exception as e:
+            _run_failed(spec["rust_run"], f"{type(e).__name__}: {e}", log)
+    return {"spawns": taken, "firings": []}
+
+
+def _run_ref(run: dict) -> dict:
+    """What a turn keeps of its run: enough to write the run's events."""
+    return {k: run.get(k) for k in ("id", "action", "trigger_seq", "agent", "namespace",
+                                     "topic", "key", "correlation_id")}
+
+
+def _starts_runs(run_turn, log):
+    """`run_turn`, plus the run's started event once its turn is running (a
+    turn can also be parked: then it is written when the turn starts)."""
+    from . import tasks
+
+    def go(cfg, reg, task_id, action):
+        out = run_turn(cfg, reg, task_id, action)
+        ref = action.get("rust_run")
+        if ref and any(((r.get("action") or {}).get("rust_run") or {}).get("id") == ref["id"]
+                       for r in (tasks.record(reg, task_id).get("active_runs") or {}).values()):
+            try:
+                rust_board.run_signal(ref, "started", f"{action['stage']} turn for {task_id}",
+                                      {"task": task_id, "round": str(action.get("extra_vars", {})
+                                                                     .get("iteration") or "")})
+            except rboard.BoardError as e:
+                log(f"engine: run {ref['id']}'s started event not written — {e}")
+        return out
+    return go
+
+
+def _run_failed(ref: dict, why: str, log) -> None:
+    log(f"engine: run {ref.get('id')} of {ref.get('action')} failed — {why}")
+    try:
+        rust_board.run_signal(ref, "failed", why[:300])
+    except rboard.BoardError as e:
+        log(f"engine: run {ref.get('id')}'s failed event not written — {e}")
+
+
+def run_ended(run: dict, ok: bool, result: str, log) -> None:
+    """The reap's half: a turn that was a Rust board run writes the run's
+    finished or failed event. Any other turn: nothing."""
+    ref = (run.get("action") or {}).get("rust_run")
+    if not ref:
+        return
+    try:
+        rust_board.run_signal(ref, "finished" if ok else "failed", (result or "")[:300],
+                              {"task": run.get("task")})
+    except rboard.BoardError as e:
+        log(f"engine: run {ref['id']}'s end not written — {e}")
+
+
+# How each native trigger maps onto the dialogue's targets (runnerlib/tasks.py).
+_COMMAND_TARGETS = {"task": "task", "task:start": "task:start", "handoff": "task:handoff"}
+_VERDICT_TARGETS = {rust_board.CONTINUE: "task:feedback", rust_board.HANDOFF: "task:handoff"}
+
+
+def run_payload(run: dict, trigger: dict) -> dict:
+    """The payload a Python-board command would have carried for this turn,
+    from the run (its params and cwd) and the event that fired it (its data).
+    The params win: they are what the action said to pass."""
+    data = dict(trigger.get("data") or {})
+    params = {k: v if isinstance(v, str) else str(v) for k, v in (run.get("params") or {}).items()
+              if v is not None}
+    if trigger["kind"] == "command":
+        target = _COMMAND_TARGETS.get(trigger.get("command"))
+    elif trigger["kind"] == "answer":
+        target = _VERDICT_TARGETS.get(data.get("verdict"))
+    else:
+        target = None
+    if not target:
+        raise RunRefused(f"run {run['id']} of {run['action']}: a {trigger['kind']} "
+                         f"{trigger.get('command') or data.get('verdict') or ''} is not a "
+                         f"dialogue turn this runner starts")
+    payload = {**data, **params, "target": target}
+    if not payload.get("task"):
+        raise RunRefused(f"run {run['id']} of {run['action']}: no task on the run or its trigger")
+    payload["story"] = payload["task"]
+    payload["cwd"] = run.get("cwd") or data.get("cwd") or trigger.get("cwd") or ""
+    if target == "task:feedback":
+        payload["resume"] = "session"
+        payload["feedback"] = trigger.get("answer") or params.get("feedback") or ""
+    if target == "task:handoff":
+        payload.setdefault("iteration", "1")
+        if trigger["kind"] == "answer":
+            payload["feedback"] = trigger.get("answer") or ""
+        payload["surface_prev"] = data.get("surface_prev") or params.get("page") or ""
+    return payload
+
+
+def run_spec(cfg, run: dict, c=None) -> dict:
+    """An agent run as the spawn spec `run_task_spawn` takes."""
+    trigger = rust_board.event_at(run["trigger_seq"], run["namespace"], run["topic"],
+                                  run["key"], c=c)
+    if trigger is None:
+        raise RunRefused(f"run {run['id']}: its trigger {run['trigger_seq']} is not on the board")
+    payload = run_payload(run, trigger)
+    nodes = Nodes(cfg.data_dir)
+    try:
+        node = nodes.active(run["agent"])
+        eid = f"rust:{trigger['seq']}"
+        argv = nodes.command_argv(node["name"], node=node,
+                                  event={"id": eid, "key": f"task:{payload['task']}",
+                                         "payload": payload})
+    except NodeError as e:
+        raise RunRefused(str(e)) from e
+    return {"kind": "spawn", "action": run["action"], "node": node["name"],
+            "version": node["version"], "model": node["model"],
+            "prompt_path": node["prompt_path"], "argv": argv, "event_id": eid,
+            "key": f"task:{payload['task']}",
+            "correlation_id": trigger.get("correlation_id") or eid,
+            "firing_id": f"rust-run:{run['id']}", "payload": payload,
+            "rust_run": _run_ref(run)}
 
 
 def pipeline_command(cfg) -> str:
