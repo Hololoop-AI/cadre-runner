@@ -208,3 +208,89 @@ def test_a_whole_dialogue_on_the_native_actions(engine_board, tmp_path):
     fired = [f["action"] for f in engine_board.firings()]
     assert fired == ["task-requested", "page-notes-resume-the-agent", "page-handed-to-an-agent"]
     assert all(f["outcome"] == "fired" for f in engine_board.firings())
+
+
+# --------------------------------------------------------------------------- a stop mid-pass
+#
+# A run is accepted only once its turn is saved (engine_seam.take_runs). These
+# stop the runner at each point of a pass and start a fresh one on the same
+# board after the run's lease ran out.
+
+class Stopped(BaseException):
+    """The runner process ending mid-pass: nothing after it runs."""
+
+
+def short_lease(monkeypatch):
+    monkeypatch.setattr(rust_board, "RUN_LEASE_MS", 300)
+
+
+def test_a_runner_stopped_before_the_turn_is_saved_starts_it_after_the_restart(
+        engine_board, tmp_path, monkeypatch):
+    short_lease(monkeypatch)
+    cfg = rust_cfg(tmp_path)
+    engine_board.install_actions(ACTIONS, start="head")
+    task_id = tasks.submit_task(cfg, "x", cwd=str(tmp_path))
+    wait_for_run(engine_board)
+
+    def dies(*a):
+        raise Stopped()
+    with pytest.raises(Stopped):
+        engine_seam.tick_pass(cfg, FakeReg(), print, dies)
+    # Not accepted: the board still holds it for whoever claims it next.
+    assert engine_board.runs(state="accepted") == []
+
+    time.sleep(0.4)                                   # the lease runs out
+    reg, turns = FakeReg(), Turns()                   # a fresh runner: nothing was saved
+    engine_seam.tick_pass(cfg, reg, print, turns)
+    assert [a["stage"] for a in turns.actions] == ["task"]
+    assert len(engine_board.runs(state="accepted")) == 1
+    assert [s["state"] for s in signals(engine_board, key=f"task:{task_id}")] == ["started"]
+
+
+def test_a_runner_stopped_after_the_turn_is_saved_does_not_start_it_twice(
+        engine_board, tmp_path, monkeypatch):
+    short_lease(monkeypatch)
+    cfg, reg, turns = rust_cfg(tmp_path), FakeReg(), Turns()
+    engine_board.install_actions(ACTIONS, start="head")
+    tasks.submit_task(cfg, "x", cwd=str(tmp_path))
+    wait_for_run(engine_board)
+    from runnerlib import rboard
+    real = rboard.Client.accept_run
+
+    def stops(self, *a):
+        raise Stopped()
+    monkeypatch.setattr(rboard.Client, "accept_run", stops)
+    with pytest.raises(Stopped):
+        engine_seam.tick_pass(cfg, reg, print, turns)
+    assert len(turns.actions) == 1 and reg.saves >= 1  # saved before the accept
+
+    monkeypatch.setattr(rboard.Client, "accept_run", real)
+    time.sleep(0.4)
+    engine_seam.tick_pass(cfg, reg, print, turns)     # the same saved registry
+    assert len(turns.actions) == 1                     # not started again
+    assert len(engine_board.runs(state="accepted")) == 1
+
+
+def test_a_run_whose_events_are_on_the_board_is_not_started_again(
+        engine_board, tmp_path, monkeypatch):
+    """The registry lost (or the turn already reaped): its started event on
+    the board is enough to know the run was taken."""
+    short_lease(monkeypatch)
+    cfg, turns = rust_cfg(tmp_path), Turns()
+    engine_board.install_actions(ACTIONS, start="head")
+    tasks.submit_task(cfg, "x", cwd=str(tmp_path))
+    wait_for_run(engine_board)
+    from runnerlib import rboard
+    real = rboard.Client.accept_run
+
+    def stops(self, *a):
+        raise Stopped()
+    monkeypatch.setattr(rboard.Client, "accept_run", stops)
+    with pytest.raises(Stopped):
+        engine_seam.tick_pass(cfg, FakeReg(), print, turns)
+
+    monkeypatch.setattr(rboard.Client, "accept_run", real)
+    time.sleep(0.4)
+    engine_seam.tick_pass(cfg, FakeReg(), print, turns)
+    assert len(turns.actions) == 1
+    assert len(engine_board.runs(state="accepted")) == 1

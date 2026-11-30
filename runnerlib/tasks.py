@@ -539,7 +539,8 @@ def write_feedback(cfg, reg, task_id: str, cwd: str, notes: list[dict],
             str(page or rec.get("page") or default_page(cfg, task_id)), rust_board.CONTINUE, text,
             {"round": str(read), "agent": rec.get("node") or NODE, "task": task_id,
              "cwd": cwd or rec.get("cwd") or "", "iteration": str(rec["iteration"]),
-             "surface_prev": str(kept) if kept else "", "closing": "1" if closing else ""})
+             "surface_prev": str(kept) if kept else "", "closing": "1" if closing else ""},
+            cfg=cfg)
         wake.notify(cfg, "command")
         # Callers read the Python board's shape (ev["payload"]).
         return rust_board.as_python(out)
@@ -575,7 +576,7 @@ def write_verdict(cfg, task_id: str, verdict: str, page=None, node=None) -> dict
     if rust_board.enabled(cfg):
         out = rust_board.page_answer(
             str(page or default_page(cfg, task_id)), verdict, verdict,
-            {"agent": node or NODE, "task": task_id})
+            {"agent": node or NODE, "task": task_id}, cfg=cfg)
         wake.notify(cfg, "command")
         # Callers read the Python board's shape (ev["payload"]).
         return rust_board.as_python(out)
@@ -699,7 +700,7 @@ def write_handoff(cfg, reg, task_id: str, node: str, page: str, notes: list[dict
             # The driver's approve-and-hand-to on a page: a page answer.
             out = rust_board.page_answer(
                 page, rust_board.HANDOFF, feedback,
-                {**common, "next": node, "agent": rec.get("node") or NODE})
+                {**common, "next": node, "agent": rec.get("node") or NODE}, cfg=cfg)
         wake.notify(cfg, "command")
         # Callers read the Python board's shape (ev["payload"]).
         return rust_board.as_python(out)

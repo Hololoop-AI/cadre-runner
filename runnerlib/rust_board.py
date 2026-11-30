@@ -95,20 +95,32 @@ def task_command(task_id: str, command: str, cwd: str, data: dict, *, c=None) ->
                                 fields, who=who(), data=_text(data))
 
 
-def page_answer(page: str, verdict: str, answer: str, data: dict, *, c=None) -> dict:
+def page_answer(page: str, verdict: str, answer: str, data: dict, *, c=None,
+                cfg=None, log=None) -> dict:
     """A page response, as HITL's outbox writes one: keyed by the page's id
     (the one hitl's silent copy uses, runnerlib/hitl_copy.page_id), with the
     file itself in data.file. `answer` is the driver's words; the board
-    refuses an empty one, so a verdict with no notes says so."""
-    from .hitl_copy import page_id
-    submission = uuid.uuid4().hex
-    pid = page_id(page)
+    refuses an empty one, so a verdict with no notes says so.
+
+    With `cfg` and hitl carrying answers (`[hitl] enabled` too), it goes
+    through hitl instead (hitl_copy.send_answer), which writes it here."""
+    from . import hitl_copy
+    through_hitl = cfg is not None and hitl_copy.carries_answers(cfg)
+    submission = hitl_copy.submission_id() if through_hitl else uuid.uuid4().hex
+    pid = hitl_copy.page_id(page)
+    words = answer.strip() or f"({verdict}, with no notes)"
     body = _text({"page": pid, "file": str(page), "owner": "cadre",
                   "submission": submission, "verdict": verdict, **data})
+    if through_hitl:
+        return hitl_copy.send_answer(cfg, page, words, body, log or _log, c=c)
     return (c or client()).emit(PAGES_NAMESPACE, PAGES_TOPIC, pid, "answer",
-                                {"answer": answer.strip() or f"({verdict}, with no notes)"},
-                                who=who(), data=body,
+                                {"answer": words}, who=who(), data=body,
                                 idempotency_key=f"page:{submission}")
+
+
+def _log(msg: str) -> None:
+    import time
+    print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
 
 
 def run_signal(run: dict, state: str, detail: str = "", data=None, *, c=None) -> dict:

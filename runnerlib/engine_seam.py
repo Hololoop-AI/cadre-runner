@@ -481,7 +481,17 @@ def _seed_once(cfg) -> None:
 
 
 def take_runs(cfg, reg, log, run_turn) -> dict:
-    """One pass on the Rust board: parked turns first, then the waiting runs."""
+    """One pass on the Rust board: parked turns first, then the waiting runs.
+
+    A run is accepted only once its turn is saved in the registry, started or
+    parked (`run_task_spawn` saves both), or its failure is on the board.
+    Accepting first, as this did until 29 Nov 2026, meant a runner stopped
+    between the accept and the save lost the run: the board was done with it
+    and the registry had never heard of it. Now a stop anywhere before the
+    accept leaves the run claimed; its lease runs out, the next pass claims it
+    again, and `_already_taken` tells a run this runner already holds (saved
+    turn, or its events on the board) from one it never got to, so it is
+    accepted without a second turn."""
     _seed_once(cfg)
     c = rust_board.client()
     turn = _starts_runs(run_turn, log)
@@ -495,24 +505,70 @@ def take_runs(cfg, reg, log, run_turn) -> dict:
             break
         if not run:
             break
-        try:
-            c.accept_run(rust_board.CONSUMER, run["id"])
-        except rboard.BoardRefused as e:
-            log(f"engine: run {run['id']} was taken by someone else — {e}")
-            continue
-        taken.append(run["id"])
-        try:
-            spec = run_spec(cfg, run, c)
-        except Exception as e:
-            _run_failed(_run_ref(run), f"{type(e).__name__}: {e}", log)
-            continue
-        log(f"engine: run {run['id']} of {run['action']} (trigger {run['trigger_seq']}) "
-            f"is a {spec['node']} turn for {spec['payload']['task']}")
-        try:
-            run_task_spawn(cfg, reg, None, log, turn, spec, spec["payload"])
-        except Exception as e:
-            _run_failed(spec["rust_run"], f"{type(e).__name__}: {e}", log)
+        if _already_taken(reg, run, c):
+            log(f"engine: run {run['id']} was already taken before a restart — accepted, "
+                f"not started again")
+        else:
+            _start_run(cfg, reg, log, turn, run, c)
+        if _accept(c, run, log):
+            taken.append(run["id"])
     return {"spawns": taken, "firings": []}
+
+
+def _start_run(cfg, reg, log, turn, run: dict, c) -> None:
+    """Start (or park) one claimed run's turn, or write its failure."""
+    try:
+        spec = run_spec(cfg, run, c)
+    except Exception as e:
+        _run_failed(_run_ref(run), f"{type(e).__name__}: {e}", log)
+        return
+    log(f"engine: run {run['id']} of {run['action']} (trigger {run['trigger_seq']}) "
+        f"is a {spec['node']} turn for {spec['payload']['task']}")
+    try:
+        run_task_spawn(cfg, reg, None, log, turn, spec, spec["payload"])
+    except Exception as e:
+        _run_failed(spec["rust_run"], f"{type(e).__name__}: {e}", log)
+    if hasattr(reg, "save"):
+        reg.save()          # before the accept: see take_runs
+
+
+def _accept(c, run: dict, log) -> bool:
+    try:
+        c.accept_run(rust_board.CONSUMER, run["id"])
+        return True
+    except rboard.BoardRefused as e:
+        # Only after its lease ran out and another taker claimed it: this
+        # pass's turn (if any) is the one recorded, and the log says so.
+        log(f"engine: run {run['id']} was re-claimed by someone else before it was "
+            f"accepted — {e}")
+    except rboard.BoardError as e:
+        log(f"engine: run {run['id']} not accepted ({e}); its lease runs out and the next "
+            f"pass accepts it without starting it again")
+    return False
+
+
+def _already_taken(reg, run: dict, c) -> bool:
+    """True when this run's turn is already in the registry (running or
+    parked) or the runner already wrote one of its events (started,
+    finished, failed): a run claimed again after a stop between its turn
+    being saved and its accept."""
+    from . import tasks
+    rid = run["id"]
+    for rec in tasks.records(reg).values():
+        for r in (rec.get("active_runs") or {}).values():
+            if ((r.get("action") or {}).get("rust_run") or {}).get("id") == rid:
+                return True
+        for spec in rec.get("deferred") or []:
+            if (spec.get("rust_run") or {}).get("id") == rid:
+                return True
+    try:
+        evs = c.read(namespace=run["namespace"], topic=run["topic"], key=run["key"],
+                     kind="signal")
+    except rboard.BoardError:
+        return False
+    return any((e.get("data") or {}).get("run") == rid
+               and str(e.get("idempotency_key") or "").startswith(f"run:{rid}:")
+               for e in evs)
 
 
 def _run_ref(run: dict) -> dict:
