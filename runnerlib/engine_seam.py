@@ -64,6 +64,25 @@ PROMPT_VARS = ("task", "task_text", "cwd", "feedback",
 _state = {}
 
 
+
+def node_page(cfg, task_id: str, node: str) -> Path:
+    """The page a handoff to `node` writes: task-<id>-<node>.html the first
+    time, then task-<id>-<node>-2.html, -3, ... for each later handoff to the
+    same node. Reusing the first page put the new turn on an old session the
+    page server already records as replaced, so the live page said "This is
+    an older page" and sent the driver to an ended one (seen 29 Nov 2026,
+    implement handed the same task twice); the first report was also lost."""
+    from . import surface
+    base = Path(cfg.data_dir) / "surfaces"
+    known = surface.sessions(cfg)
+    n = 1
+    while True:
+        page = base / (f"task-{task_id}-{node}.html" if n == 1
+                       else f"task-{task_id}-{node}-{n}.html")
+        if str(page) not in known and not page.exists():
+            return page
+        n += 1
+
 def mode() -> str:
     """off | shadow | only, from `CADRE_ENGINE`.
 
@@ -315,8 +334,7 @@ def run_task_spawn(cfg, reg, board: Board, log, run_turn, spec: dict, payload: d
         # derived-from the one it was handed from, and from here `continue`
         # on it goes back through THIS node.
         rec["node"] = spec["node"]
-        rec["page"] = str(Path(cfg.data_dir) / "surfaces"
-                          / f"task-{task_id}-{spec['node']}.html")
+        rec["page"] = str(node_page(cfg, task_id, spec["node"]))
         rec["handoff_from"] = str(payload.get("surface_prev") or "")
     session_id, resume = tasks.session_for(
         reg, task_id, payload.get("resume") == "session")
