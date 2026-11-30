@@ -132,6 +132,20 @@ class Client:
         q = {"after": int(after), **{k: v for k, v in filt.items() if v}}
         return self._call("GET", "/v1/events?" + urllib.parse.urlencode(q)) or []
 
+    def newest(self, limit: int, before: int = 0, **filt) -> list[dict]:
+        """A page for a screen: at most `limit` events matching the filter,
+        below seq `before` when given, newest first. The board reads only the
+        page (`GET /v1/events?newest=`, blackboard after 29 Nov 2026); a
+        board built before that ignores `newest` and answers with every
+        matching event, which is sliced here, so the answer is the same,
+        only slower."""
+        q = {"newest": int(limit), **({"before": int(before)} if before else {}),
+             **{k: v for k, v in filt.items() if v}}
+        evs = self._call("GET", "/v1/events?" + urllib.parse.urlencode(q)) or []
+        if before:
+            evs = [e for e in evs if e["seq"] < int(before)]
+        return sorted(evs, key=lambda e: e["seq"], reverse=True)[:max(0, int(limit))]
+
     def claim(self, consumer: str, lease_ms: int = 60_000, **filt) -> dict | None:
         """Take the oldest unclaimed event matching the filter, under a lease;
         None when there is none."""
