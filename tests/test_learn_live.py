@@ -1,5 +1,5 @@
 """The study hand-off against the machine's REAL Rust board (the
-blackboard.service user unit at $XDG_RUNTIME_DIR/picatrix/blackboard.sock),
+blackboard.service user unit at $XDG_RUNTIME_DIR/qadre/blackboard.sock),
 not a scratch child. Opt in: BLACKBOARD_LIVE=1 python3 -m pytest -q
 tests/test_learn_live.py. Skipped otherwise, and skipped when no board
 answers there.
@@ -27,7 +27,7 @@ def live_board():
     if not LIVE:
         pytest.skip("live board test: set BLACKBOARD_LIVE=1")
     run = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
-    client = rboard.Client(Path(run) / "picatrix" / "blackboard.sock")
+    client = rboard.Client(Path(run) / "qadre" / "blackboard.sock")
     if not client.up():
         pytest.skip("no board answers on the machine's socket")
     return client

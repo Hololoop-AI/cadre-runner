@@ -1,6 +1,8 @@
 """The Rust board's client (runnerlib/rboard.py) against a real
 `blackboard serve` child; skipped where the binary is absent."""
 
+import os
+
 import pytest
 
 from runnerlib import rboard
@@ -60,9 +62,30 @@ def test_no_board_is_a_board_error_not_a_crash(tmp_path):
         c.read()
 
 
-def test_the_socket_defaults_to_the_boards_own(monkeypatch):
+def test_the_socket_defaults_to_the_boards_own(monkeypatch, tmp_path):
     monkeypatch.delenv("BLACKBOARD_SOCKET", raising=False)
-    monkeypatch.setenv("XDG_RUNTIME_DIR", "/run/user/1234")
-    assert str(rboard.default_socket()) == "/run/user/1234/picatrix/blackboard.sock"
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    assert rboard.default_socket() == tmp_path / "qadre" / "blackboard.sock"
     monkeypatch.setenv("BLACKBOARD_SOCKET", "/tmp/x.sock")
     assert str(rboard.default_socket()) == "/tmp/x.sock"
+
+
+def test_the_old_picatrix_socket_is_used_only_when_it_alone_exists(monkeypatch, tmp_path):
+    monkeypatch.delenv("BLACKBOARD_SOCKET", raising=False)
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    old = tmp_path / "picatrix" / "blackboard.sock"
+    old.parent.mkdir()
+    old.touch()
+    assert rboard.default_socket() == old
+    new = tmp_path / "qadre" / "blackboard.sock"
+    new.parent.mkdir()
+    new.touch()
+    assert rboard.default_socket() == new
+
+
+def test_without_a_runtime_dir_the_socket_is_under_tmp(monkeypatch):
+    monkeypatch.delenv("BLACKBOARD_SOCKET", raising=False)
+    monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
+    got = rboard.default_socket()
+    assert got.name == "blackboard.sock"
+    assert got.parent.name in (f"qadre-{os.getuid()}", f"picatrix-{os.getuid()}")
