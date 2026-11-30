@@ -12,8 +12,11 @@ This is not runnerlib/blackboard.py. That one is the runner's own board, in
 SQLite, which the runner's heartbeats and task events still use; this one
 carries what cadres hand each other (Learn's study asks and answers first).
 
-Where the board is: $BLACKBOARD_SOCKET, else
-$XDG_RUNTIME_DIR/picatrix/blackboard.sock — the board's own default.
+Where the board is: $BLACKBOARD_SOCKET, else the board's own default,
+$XDG_RUNTIME_DIR/qadre/blackboard.sock (/tmp/qadre-<uid>/blackboard.sock
+without XDG_RUNTIME_DIR). Until the picatrix shims go (about 2 Dec 2026), the
+old picatrix path is used when only it exists, exactly as the board's own
+`wire::default_socket_path` does.
 """
 
 import http.client
@@ -41,8 +44,15 @@ class BoardRefused(BoardError):
 def default_socket() -> Path:
     if os.environ.get("BLACKBOARD_SOCKET"):
         return Path(os.environ["BLACKBOARD_SOCKET"])
-    run = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
-    return Path(run) / "picatrix" / "blackboard.sock"
+
+    def at(name: str) -> Path:
+        run = os.environ.get("XDG_RUNTIME_DIR")
+        if run:
+            return Path(run) / name / "blackboard.sock"
+        return Path(f"/tmp/{name}-{os.getuid()}") / "blackboard.sock"
+
+    new, old = at("qadre"), at("picatrix")
+    return old if not new.exists() and old.exists() else new
 
 
 class _UnixConnection(http.client.HTTPConnection):
