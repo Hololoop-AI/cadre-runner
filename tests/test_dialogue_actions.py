@@ -666,6 +666,8 @@ def test_annotations_on_a_task_surface_become_a_feedback_command():
     assert payloads[0] == {
         "target": "task:feedback", "task": "task-demo", "story": "task-demo",
         "node": "task", "cwd": str(work), "iteration": "2", "resume": "session",
+        # an ordinary round says it is not the closing one, so no prompt shows a bare $closing
+        "closing": "",
         "feedback": "> The second table\n\nfold this into prose"
                     "\n\n---\n\nand say what you could not check"}
 
@@ -814,3 +816,18 @@ def test_an_approve_with_a_note_sent_from_a_thread_gets_its_closing_turn():
     sent = commands(cfg)
     assert [c["target"] for c in sent] == ["task:feedback"] and sent[0]["closing"] == "1"
     assert "Pick clinic B." in sent[0]["feedback"]
+
+
+def test_every_prompt_variable_a_round_asks_for_is_filled():
+    """`$closing` used to reach every ordinary round unfilled (and the daemon logged it each time)."""
+    from runnerlib import claude_run
+    from string import Template
+    import pipeline
+    src = Path(pipeline.__file__).read_text()
+    assert '"closing": ""' in src, "the runner's defaults fill closing for a round that is not the last"
+    for node in ("task", "tutor"):
+        text = (Path(pipeline.__file__).parent / "prompts" / f"{node}.md").read_text()
+        assert "When `$closing` is set" not in text and "**When `$closing` is set**" not in text
+        filled = Template(text).safe_substitute(closing="")
+        assert "closing flag is ``" in filled or "closing flag `` is" in filled
+    del claude_run

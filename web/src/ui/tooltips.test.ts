@@ -65,4 +65,20 @@ describe('fast tooltips and accessibility', () => {
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     expect(b.getAttribute('aria-describedby')).toBe('note');
   });
+
+  it('shows no tip for a tap: the hover a phone sends after it never ends, so the tip stayed on', () => {
+    const b = document.querySelector('button')!;
+    const pointer = (type: string, pointerType: string) =>
+      b.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), { pointerType }));
+    pointer('pointerdown', 'touch');
+    over(b);
+    vi.advanceTimersByTime(DELAY_MS * 3);
+    expect(tip().hidden).toBe(true);
+    expect(b.getAttribute('title')).toBe('open the card');
+    // a mouse again: tips come back
+    pointer('pointerover', 'mouse');
+    over(b);
+    vi.advanceTimersByTime(DELAY_MS);
+    expect(tip().hidden).toBe(false);
+  });
 });

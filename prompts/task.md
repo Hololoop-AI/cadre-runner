@@ -105,7 +105,10 @@ primer is not enough, offer the study session in one line — do not start one
 unasked. (An annotation that opens with `learn:`, `study:` or `thread:` never reaches
 you: Cadre opens that thread itself.)
 
-## When `$closing` is set — the last turn
+## When this is the closing turn — the last turn
+
+This turn's closing flag is `$closing`: `1` means this is the closing turn;
+empty means an ordinary round, and this section does not apply.
 
 The driver approved AND wrote something. That usually means the words ARE the
 decision: they picked among the options your page offered, or added the one

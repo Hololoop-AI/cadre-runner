@@ -8,7 +8,7 @@
 // /api/fleet (useFleet); the model makes it into what is drawn (buildHome,
 // layout).
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, useLayoutEffect } from 'react';
 import { flushSync } from 'react-dom';
 import { formBody } from '../api';
 import { LearnPanel } from './Learn';
@@ -85,8 +85,10 @@ export function App() {
   useEffect(keepLinksInApp, []);
   useEffect(keepCadreMovesInApp, []);
   useEffect(() => followThemeFavicon(), []); // the tab icon in the theme's accent, as it changes
-  // the Python pages give the body a class on home only; Holo and a cadre are homes
-  useEffect(() => {
+  // the Python pages give the body a class on home only; Holo and a cadre are homes. Set before
+  // the screen is painted: the bar's styles hang on it, and set after paint the bar measured
+  // itself without them and showed + for a moment before its words (round 69)
+  useLayoutEffect(() => {
     document.body.className = here.screen === 'home' || here.screen === 'cadre' ? 'home cadre' : '';
   }, [here]);
   return (
@@ -170,6 +172,11 @@ function Home({ machines, cadre, fleetState }: { machines: Machines; cadre: stri
   const projects = useProjectOptions(home, reloads);
   const { proj, sort, limit } = effectiveView(sel, view, projects);
   const groups = home?.groups ?? NO_GROUPS;
+  // Until the fleet's data arrives, the title already names the cadre from its address
+  // (/c/personal: Cadre.personal), so it does not grow when the data lands and New work keeps the
+  // words or + it was drawn with (rounds 69-72). This holds while a cadre's name is its id in
+  // other letters, as every cadre's is today; one named otherwise could still change once, on load.
+  const loadingSuffix = (g: string) => (g === OTHER ? 'other' : g.trim().toLowerCase().replace(/\s+/g, '-'));
   const group = cadre; // a cadre's app holds only its own runs
   const grouped = useMemo(() => (home ? (it: { key: string }) => inGroup(home.member[it.key] || [], group) : undefined),
     [home, group]);
@@ -264,7 +271,7 @@ function Home({ machines, cadre, fleetState }: { machines: Machines; cadre: stri
       <div className="wrap cdash">
         <Header weekUsd={fleet ? Number(fleet.cadre_week_usd?.[group]) || 0 : undefined} live={live} snapshot={fleet?.snap?.iso}
           onNewWork={() => setWork({ open: true, parent: '' })} switcher={<MachineSwitch {...machines} />}
-          groupName={group === HOLO ? 'holo' : groupSuffix(group, [...groups, { id: OTHER, name: 'Other' }])} menu={chrome?.menu} links={group === HOLO}
+          groupName={group === HOLO ? 'holo' : home ? groupSuffix(group, [...groups, { id: OTHER, name: 'Other' }]) : loadingSuffix(group)} menu={chrome?.menu} links={group === HOLO}
           boardHref={cadreHref(group, hasKanban ? 'kanban' : 'blackboard')} boardLabel={hasKanban ? 'board' : 'blackboard'} />
         {chrome?.tabs}
         {notice && <p className="notice">{notice}</p>}

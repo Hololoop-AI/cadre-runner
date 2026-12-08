@@ -24,6 +24,11 @@ export function installTooltips(doc: Document = document): () => void {
 
   let owner: HTMLElement | null = null;
   let timer = 0;
+  // What last pointed: a tap makes the browser send a mouse "hover" to what was tapped, which no
+  // "hover ends" follows, so a tip armed by it stayed on after the tap (a phone's rail, round 65).
+  // Only a real mouse hovers; a finger or pen gets no hover tips (keyboard focus still does).
+  let pointer = 'mouse';
+  const notePointer = (e: PointerEvent) => { pointer = e.pointerType || 'mouse'; };
   let warmUntil = 0;
 
   // A screen that sets a new title while its tip is up (a re-render) updates the tip, and the new
@@ -105,6 +110,7 @@ export function installTooltips(doc: Document = document): () => void {
     (t instanceof Element ? t.closest<HTMLElement>('[title], [data-tip]') : null);
 
   const onOver = (e: Event) => {
+    if (pointer !== 'mouse') return;
     const el = titled(e.target);
     if (el) arm(el);
     else hide();
@@ -126,6 +132,8 @@ export function installTooltips(doc: Document = document): () => void {
   doc.addEventListener('focusin', onFocus);
   doc.addEventListener('focusout', hide);
   doc.addEventListener('pointerdown', hide, true);
+  doc.addEventListener('pointerover', notePointer, true);
+  doc.addEventListener('pointerdown', notePointer, true);
   doc.addEventListener('keydown', onKey);
   window.addEventListener('scroll', hide, true);
   return () => {
@@ -135,6 +143,8 @@ export function installTooltips(doc: Document = document): () => void {
     doc.removeEventListener('focusin', onFocus);
     doc.removeEventListener('focusout', hide);
     doc.removeEventListener('pointerdown', hide, true);
+    doc.removeEventListener('pointerover', notePointer, true);
+    doc.removeEventListener('pointerdown', notePointer, true);
     doc.removeEventListener('keydown', onKey);
     window.removeEventListener('scroll', hide, true);
     watch.disconnect();

@@ -135,7 +135,7 @@ body.home header button.cmenu[aria-expanded=true]{color:var(--fg);border-color:v
  .pages-wide{display:none}
  /* the phone's header: the menu at the far left, as phone menus go, then the title; New work,
     and the bell at the right end */
- body.home.cadre header a:not(:first-of-type),body.home.cadre header .live{display:none}
+ body.home.cadre header > a:not(:first-of-type),body.home.cadre header > .live{display:none}
  body.home header:has(button.cmenu) h1{flex-basis:auto;margin-right:auto}
  body.home header button.cmenu{order:-1}
  /* every dropdown takes the full width on a phone, except the home item
@@ -224,12 +224,10 @@ nav.groups{view-transition-name:cadre-rail}
  /* the row clips below itself (overflow-y hidden), so the open tab's underline sits just inside it */
  .ptabs .tabline{bottom:0}
 }
-/* a phone: + New work shows only its +, so the bar keeps the bug button and the bell on one line;
-   the words stay for screen readers */
-@media (max-width:430px){
- #newworkbtn .nwlabel{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
- #newworkbtn{min-width:34px;padding-left:10px;padding-right:10px}
-}
+/* + New work: the drawn + and the words, side by side and centred; a narrow screen with a long
+   title shows only the + (below) */
+#newworkbtn{display:inline-flex;align-items:center;justify-content:center;gap:6px}
+#newworkbtn .nwplus{display:block;flex:0 0 auto}
 /* a phone: New work sits in the part of the screen that shows (visibleArea.ts), so on an iPhone,
    where the keyboard covers the page instead of resizing it, Start stays above the keyboard */
 @media (max-width:640px){
@@ -239,3 +237,30 @@ nav.groups{view-transition-name:cadre-rail}
 /* phones: text keeps the size it was given. iOS otherwise enlarges text after a rotation, and
    zooms in on a text field under 16 px and stays zoomed (noFocusZoomOnIos in visibleArea.ts) */
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+/* New work on a narrow screen: whether its words fit is decided before drawing (Header.tsx
+   newWorkFit, whose width rules it adds itself). The title gives way with an ellipsis rather than
+   ever pushing the bell onto a line of its own, should a font render wider than allowed for. */
+@media (max-width:640px){
+ body.home header{flex-wrap:nowrap}
+ body.home header > h1{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ body.home header > *:not(h1){flex-shrink:0}
+}
+/* New work's attached files (NewWork.tsx): a quiet button under the ask, then the files, each removable */
+dialog#newwork .nwfiles{margin:6px 0 4px}
+dialog#newwork .nwattach{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:5px 10px}
+dialog#newwork .nwfilelist{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:4px}
+dialog#newwork .nwfilelist li{display:flex;align-items:center;gap:6px;min-width:0;font-size:12px}
+dialog#newwork .nwfname{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+dialog#newwork .nwfsize{color:var(--muted);flex:0 0 auto}
+dialog#newwork .nwfremove{flex:0 0 auto;display:grid;place-items:center;width:22px;height:22px;padding:0;margin-left:auto;line-height:0;
+ border:0;border-radius:50%;background:transparent;color:var(--muted);cursor:pointer}
+/* no outline at rest: a soft round highlight only under the pointer or keyboard focus */
+dialog#newwork .nwfremove:hover,dialog#newwork .nwfremove:focus-visible{background:color-mix(in srgb,var(--fg) 12%,transparent);color:var(--fg)}
+dialog#newwork .nwfremove svg{display:block}
+/* New work's dropdown: the browser's own arrow sat against the right edge, outside the field's
+   padding; a drawn chevron sits 12 px in, centred, with room kept so a long item name never runs
+   under it (round 73) */
+dialog#newwork select{appearance:none;-webkit-appearance:none;padding-right:34px;
+ background-image:url("data:image/svg+xml;charset=utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8' fill='none' stroke='%238a94a6' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 1.5 6 6l4.5-4.5'/%3E%3C/svg%3E");
+ background-repeat:no-repeat;background-position:right 12px center;background-size:12px 8px;
+ text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
