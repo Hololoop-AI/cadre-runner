@@ -8,6 +8,7 @@ import type { ReactNode } from 'react';
 import { Bell } from './Bell';
 import { BugReport } from './BugReport';
 
-export function TopBar({ children }: { children: ReactNode }) {
-  return <header>{children}<BugReport /><Bell /></header>;
+/** `className`: classes the screen gives its bar, decided before it is drawn (Header.tsx). */
+export function TopBar({ children, className }: { children: ReactNode; className?: string }) {
+  return <header className={className}>{children}<BugReport /><Bell /></header>;
 }

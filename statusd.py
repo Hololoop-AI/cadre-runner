@@ -2557,18 +2557,33 @@ class Handler(BaseHTTPRequestHandler):
 
     def _new_task(self):
         """Form contract: POST /tasks, application/x-www-form-urlencoded,
-        `text` (required), `cwd`, `parent`, `run` and `tags` (comma
-        separated; all optional). Hands off to runnerlib.tasks.submit_task,
-        tags the item in items.json, and redirects back home."""
+        `text` (required), `cwd`, `parent`, `run`, `tags` (comma
+        separated) and `file` (repeated: an attached file, runnerlib.attachments;
+        all optional). Keeps the files, hands off to runnerlib.tasks.submit_task
+        with them named in the ask, tags the item in items.json, and redirects
+        back home."""
+        from runnerlib import attachments as attach_mod
         if not self._same_origin():
             self.send_error(403, "cross-origin post")
             return
-        length = int(self.headers.get("Content-Length") or 0)
-        if length > MAX_TASK_BYTES:
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = -1
+        if length < 0:
+            self.send_error(400, "bad length")
+            return
+        if length > MAX_TASK_BYTES + attach_mod.POST_MAX:
             self.send_error(413, "task too large")
             return
         raw = self.rfile.read(length).decode("utf-8", "replace") if length else ""
-        form = urllib.parse.parse_qs(raw, keep_blank_values=True)
+        try:
+            # the dialog sends a handful of fields and at most FILES_MAX files
+            form = urllib.parse.parse_qs(raw, keep_blank_values=True,
+                                         max_num_fields=32 + attach_mod.FILES_MAX)
+        except ValueError:
+            self.send_error(413, "too many fields")
+            return
         text = (form.get("text") or [""])[0].strip()
         cwd = (form.get("cwd") or [""])[0].strip() or None
         # The New work dialog's extras; passed only when given, so a bare
@@ -2579,6 +2594,15 @@ class Handler(BaseHTTPRequestHandler):
         if not text:
             self._redirect_home("A task needs some text.")
             return
+        # the ask itself stays as small as ever; only attached files may make the post larger
+        if sum(len(v.encode("utf-8")) for k, vs in form.items() if k != "file" for v in vs) > MAX_TASK_BYTES:
+            self.send_error(413, "task too large")
+            return
+        try:
+            files = attach_mod.decode(form.get("file") or [])
+        except ValueError as e:
+            self._redirect_home(f"Task rejected: {e}.")
+            return
         # Imported per request, not at module load: the task submitter is a
         # separate moving part and the page server must come up (and keep
         # proxying the surface) whether or not it is installed yet.
@@ -2588,8 +2612,14 @@ class Handler(BaseHTTPRequestHandler):
             self._redirect_home("Task submission is not installed on this runner.")
             return
         try:
-            result = tasks_mod.submit_task(_CFG, text, cwd, **extra)
+            kept = attach_mod.keep(DATA_DIR, files)
+        except OSError as e:
+            self._redirect_home(f"Task rejected: the attached files could not be kept ({e.strerror or e}).")
+            return
+        try:
+            result = tasks_mod.submit_task(_CFG, attach_mod.with_files(text, kept), cwd, **extra)
         except Exception as e:                      # a bad task must not 500 the page
+            attach_mod.drop(kept)
             self._redirect_home(f"Task rejected: {e}")
             return
         # Tags belong to the item: the parent's when the task joins one,
@@ -2602,7 +2632,8 @@ class Handler(BaseHTTPRequestHandler):
                 untagged.append(t)
         note = f" Not tagged (letters, digits, space, . _ - only): {', '.join(untagged)}." \
             if untagged else ""
-        self._redirect_home(f"Task submitted{f': {result}' if result else '.'}{note}")
+        attached = f" {len(kept)} file{'s' if len(kept) != 1 else ''} attached." if kept else ""
+        self._redirect_home(f"Task submitted{f': {result}' if result else '.'}{attached}{note}")
 
     def _redirect_home(self, notice: str):
         self._redirect(HOME_PATH, notice)

@@ -558,8 +558,9 @@ def write_feedback(cfg, reg, task_id: str, cwd: str, notes: list[dict],
                      # The closing turn: the driver approved AND said something.
                      # The node is told so, because "act on this and record the
                      # decision" is a different instruction from "here is the
-                     # next round of questions".
-                     **({"closing": "1"} if closing else {})})
+                     # next round of questions". Every other round says so too,
+                     # empty, so the prompt never shows a bare `$closing`.
+                     "closing": "1" if closing else ""})
 
 
 def write_verdict(cfg, task_id: str, verdict: str, page=None, node=None) -> dict:

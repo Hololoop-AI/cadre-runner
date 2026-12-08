@@ -92,13 +92,58 @@ export interface NewWorkProps {
   onSubmit: (form: HTMLFormElement) => void;
 }
 
+
+
+/** Whether a press or click on the dialog landed outside the window's own box (on its backdrop). */
+export function outsideBox(e: { target: EventTarget | null; currentTarget: EventTarget; clientX: number; clientY: number }): boolean {
+  if (e.target !== e.currentTarget) return false;
+  const r = (e.currentTarget as Element).getBoundingClientRect();
+  return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+}
+
+/** A few words inside the box, under the label's question: one instruction above it, not two (round 73). */
+export const PLACEHOLDER = 'Describe the work…';
+
+/** The largest file attached to New work, and all of them together (runnerlib/attachments.py). */
+export const FILE_MOST = 10 * 1024 * 1024;
+export const FILES_MOST_TOTAL = 20 * 1024 * 1024;
+export const FILES_MOST = 10;
+
+interface Attached { name: string; size: number; data: string }
+
+const readFile = (file: File) => new Promise<string>((ok, fail) => {
+  const r = new FileReader();
+  r.onload = () => ok(String(r.result || ''));
+  r.onerror = () => fail(r.error);
+  r.readAsDataURL(file);
+});
+
+const sizeWords = (n: number) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
+
 /** The New work dialog the header's + New work (or an item's New work under this) opens. */
 export function NewWorkDialog({ open, dataOpen, parent, parents, projs, home, lib, tags = '', cadre = '', error, onClose, onSubmit }: NewWorkProps) {
   const dlg = useRef<HTMLDialogElement>(null);
+  const pressedOutside = useRef(false);
   const what = useRef<HTMLTextAreaElement>(null);
   const [dir, setDir] = useState('');
   const [under, setUnder] = useState(parent ?? '');
   const [tagText, setTagText] = useState(tags);
+  // files to go with the ask, read as they are picked; each rides in the form as a `file` field
+  const [files, setFiles] = useState<Attached[]>([]);
+  const [fileNote, setFileNote] = useState('');
+  const picker = useRef<HTMLInputElement>(null);
+  const addFiles = async (list: FileList | null) => {
+    setFileNote('');
+    const next = [...files];
+    for (const f of [...(list || [])]) {
+      if (next.length >= FILES_MOST) { setFileNote(`At most ${FILES_MOST} files.`); break; }
+      if (f.size > FILE_MOST) { setFileNote(`${f.name} is larger than ${FILE_MOST / 1024 / 1024} MB.`); continue; }
+      if (next.reduce((n, a) => n + a.size, 0) + f.size > FILES_MOST_TOTAL) { setFileNote(`The files would come to more than ${FILES_MOST_TOTAL / 1024 / 1024} MB.`); continue; }
+      try { next.push({ name: f.name, size: f.size, data: await readFile(f) }); }
+      catch { setFileNote(`${f.name} could not be read.`); }
+    }
+    setFiles(next);
+  };
   useEffect(() => {
     const d = dlg.current;
     if (!d) return;
@@ -112,14 +157,43 @@ export function NewWorkDialog({ open, dataOpen, parent, parents, projs, home, li
   }, [open, parent]); // eslint-disable-line react-hooks/exhaustive-deps -- tags are read on opening only: a later change (the fleet arriving) must not wipe what was typed
   const picks = useMemo(() => folderPicks(projs, home), [projs, home]);
   return (
-    <dialog id="newwork" ref={dlg} onClose={onClose} data-open={dataOpen ? '' : undefined}>
+    <dialog id="newwork" ref={dlg} onClose={onClose} data-open={dataOpen ? '' : undefined}
+      // a click outside the window (on its backdrop) closes it, like Cadre's other windows; what
+      // was typed stays for next time. The backdrop and the window's own padding both report the
+      // dialog as their target, so the point must be outside the window's box; a press that began
+      // inside (selecting text, then letting go outside) does not count.
+      onPointerDown={(e) => { pressedOutside.current = outsideBox(e); }}
+      onClick={(e) => { if (pressedOutside.current && outsideBox(e)) dlg.current?.close(); pressedOutside.current = false; }}>
       <form className="newtask" method="post" action="/tasks"
         onSubmit={(e) => { e.preventDefault(); onSubmit(e.currentTarget); }}>
         <h3>Start work</h3>
         {cadre && <input type="hidden" name="cadre" value={cadre} />}
         <label htmlFor="what">What should the agent do?</label>
         <textarea ref={what} id="what" name="text" rows={3} required
-          placeholder="e.g. Find out why Study cards are not useful yet"></textarea>
+          placeholder={PLACEHOLDER}></textarea>
+        <div className="nwfiles">
+          <input ref={picker} type="file" multiple hidden aria-hidden="true" tabIndex={-1}
+            onChange={(e) => { void addFiles(e.currentTarget.files); e.currentTarget.value = ''; }} />
+          <button type="button" className="ghost nwattach" onClick={() => picker.current?.click()}>
+            <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+            Attach files
+          </button>
+          {files.length > 0 && (
+            <ul className="nwfilelist">
+              {files.map((f, i) => (
+                <li key={`${f.name}-${i}`}>
+                  <span className="nwfname">{f.name}</span> <span className="nwfsize">{sizeWords(f.size)}</span>
+                  <button type="button" className="nwfremove" aria-label={`Remove ${f.name}`} title="Remove"
+                    onClick={() => setFiles(files.filter((_, j) => j !== i))}>
+                    <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" focusable="false"><path d="M2 2l6 6M8 2l-6 6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
+                  </button>
+                  <input type="hidden" name="file" value={JSON.stringify({ name: f.name, data: f.data })} />
+                </li>
+              ))}
+            </ul>
+          )}
+          {fileNote && <p className="hint nwfnote" role="status">{fileNote}</p>}
+        </div>
         <DirField fid="workdir" lid="worksug" label="Folder it works in" name="cwd" value={dir} onChange={setDir} />
         <div className="sugg">
           {picks.map((d) => <button key={d} type="button" data-dir={d} onClick={() => setDir(d)}>{d}</button>)}

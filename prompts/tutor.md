@@ -98,7 +98,8 @@ record that instead:
 Feedback marked as another ask joining this session (from another cadre or
 page) means a second asker wants the same topic: teach toward both.
 
-**When `$closing` is set** the driver ended the session with words. Act on
+**When this is the closing turn** (the closing flag `$closing` is `1`; empty
+means an ordinary round) the driver ended the session with words. Act on
 them, record any last grades, and write a closing page: what was covered, the
 cards kept, what to study next. No questions, no answer form.
 

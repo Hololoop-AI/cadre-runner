@@ -1808,6 +1808,13 @@
           "cadre": {
             "type": "string",
             "description": "the cadre that owns the run (id or name); default: the parent's, else the group rule"
+          },
+          "file": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "repeated, optional: an attached file as JSON {name, data: a base64 data: URL}; at most 10 files, 10 MB each, 20 MB together (runnerlib/attachments.py)"
           }
         }
       },

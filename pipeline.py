@@ -429,7 +429,7 @@ def _run_task(cfg, reg, task_id, action, skip_cap=False):
     rid = f"{time.strftime('%Y%m%d-%H%M%S')}-{stage}"
     v = {"task": task_id, "story": task_id, "cwd": str(cwd),
          "iteration": "1", "max_rounds": cfg.limits["max_rounds_per_stage"],
-         "task_text": "", "feedback": "", "surface_prev": "",
+         "task_text": "", "feedback": "", "surface_prev": "", "closing": "",
          "routes": tasks_mod.describe_nodes([]), "handoff_options": "",
          "nodes": tasks_mod.describe_nodes([]), "handoff": "", "pipeline": "",
          "project": projects_mod.NO_PROJECT}
