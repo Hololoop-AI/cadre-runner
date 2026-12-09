@@ -21,13 +21,31 @@ export interface ToolbarProps {
   more?: ReactNode;
 }
 
+/**
+ * The find field filters as it is typed, so Enter (a phone keyboard's Search key, enterKeyHint)
+ * has nothing left to start: it closes the keyboard, leaving the results to read (round 75).
+ */
+const doneTyping = (e: React.FormEvent<HTMLFormElement>) => {
+  e.preventDefault();
+  const typing = document.activeElement;
+  if (typing instanceof HTMLElement && e.currentTarget.contains(typing)) typing.blur();
+};
+
+/** The magnifier in the find field, drawn in the theme's quiet colour (shell.css .findwrap). */
+const MAGNIFIER = (
+  <svg className="findicon" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor"
+    strokeWidth="1.7" strokeLinecap="round" aria-hidden="true" focusable="false">
+    <circle cx="7" cy="7" r="4.75" /><path d="m10.5 10.5 3.5 3.5" />
+  </svg>
+);
+
 export function Toolbar(p: ToolbarProps) {
   if (p.folded) {
     return (
       <div className="wbar">
-        <form className="toolbar" id="workbar" method="get" action="/" onSubmit={(e) => e.preventDefault()}>
-          <input id="filter" type="search" name="q" aria-label="find" autoComplete="off"
-            placeholder="find in this work, and every page ever opened" value={p.q} onChange={(e) => p.setQ(e.target.value)} />
+        <form className="toolbar" id="workbar" method="get" action="/" onSubmit={doneTyping}>
+          <span className="findwrap">{MAGNIFIER}<input id="filter" type="search" name="q" aria-label="find" autoComplete="off" enterKeyHint="search"
+            placeholder="find in this work, and every page ever opened" value={p.q} onChange={(e) => p.setQ(e.target.value)} /></span>
           <SortSelect {...p} /><ProjectSelect {...p} />
         </form>
         {p.chips}
@@ -41,10 +59,10 @@ export function Toolbar(p: ToolbarProps) {
     );
   }
   return (
-    <form className="toolbar" id="workbar" method="get" action="/" onSubmit={(e) => e.preventDefault()}>
-      <input id="filter" type="search" name="q" aria-label="find" autoComplete="off"
+    <form className="toolbar" id="workbar" method="get" action="/" onSubmit={doneTyping}>
+      <span className="findwrap">{MAGNIFIER}<input id="filter" type="search" name="q" aria-label="find" autoComplete="off" enterKeyHint="search"
         placeholder="find: filters these items and searches every page ever opened"
-        value={p.q} onChange={(e) => p.setQ(e.target.value)} />
+        value={p.q} onChange={(e) => p.setQ(e.target.value)} /></span>
       <ViewControls {...p} />
     </form>
   );
@@ -57,27 +75,29 @@ function ViewControls(p: ToolbarProps) {
 
 function SortSelect(p: ToolbarProps) {
   return (
+    <span className="selwrap">
     <select id="sort" name="sort" aria-label="sort" value={p.sort} onChange={(e) => p.setSort(e.target.value)}>
       {Object.entries(SORTS).map(([k, v]) => <option key={k} value={k}>{`Sort: ${v}`}</option>)}
-    </select>
+    </select></span>
   );
 }
 
 function ProjectSelect(p: ToolbarProps) {
   return (
+    <span className="selwrap">
     <select id="proj" className="projfilter" aria-label="project" value={p.proj} onChange={(e) => p.setProj(e.target.value)}>
       <option value="">All projects</option>
       {p.projects.map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-    </select>
+    </select></span>
   );
 }
 
 function LimitSelect(p: ToolbarProps) {
   return (
-    <label className="hint">Home shows <select id="limit" name="limit" aria-label="home limit" value={String(p.limit)}
+    <label className="hint">Home shows <span className="selwrap selinline"><select id="limit" name="limit" aria-label="home limit" value={String(p.limit)}
       onChange={(e) => p.setLimit(+e.target.value)}>
       {p.limits.map((n) => <option key={n} value={String(n)}>{n}</option>)}
-    </select> items, then the least recently touched fold into Idle</label>
+    </select></span> items, then the least recently touched fold into Idle</label>
   );
 }
 
