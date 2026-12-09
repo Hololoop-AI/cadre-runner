@@ -257,10 +257,33 @@ dialog#newwork .nwfremove{flex:0 0 auto;display:grid;place-items:center;width:22
 /* no outline at rest: a soft round highlight only under the pointer or keyboard focus */
 dialog#newwork .nwfremove:hover,dialog#newwork .nwfremove:focus-visible{background:color-mix(in srgb,var(--fg) 12%,transparent);color:var(--fg)}
 dialog#newwork .nwfremove svg{display:block}
-/* New work's dropdown: the browser's own arrow sat against the right edge, outside the field's
-   padding; a drawn chevron sits 12 px in, centred, with room kept so a long item name never runs
-   under it (round 73) */
-dialog#newwork select{appearance:none;-webkit-appearance:none;padding-right:34px;
- background-image:url("data:image/svg+xml;charset=utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8' fill='none' stroke='%238a94a6' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 1.5 6 6l4.5-4.5'/%3E%3C/svg%3E");
- background-repeat:no-repeat;background-position:right 12px center;background-size:12px 8px;
- text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+/* Dropdowns (New work's, and the Work list's sort, project and limit): the browser's own arrow sat
+   against the right edge, outside the field's padding; a drawn chevron sits 12 px in, centred, in
+   the theme's quiet colour (--label, as placeholders), with room kept so a long name never runs
+   under it (rounds 73, 76, 77). A select cannot draw it itself, so a .selwrap around it does. */
+.selwrap{position:relative;display:inline-block;vertical-align:middle}
+body .selwrap > select,body.home .selwrap > select{appearance:none;-webkit-appearance:none;padding-right:34px;vertical-align:top;
+ text-overflow:ellipsis;white-space:nowrap;overflow:hidden;max-width:100%}
+.selwrap::after{content:"";position:absolute;right:12px;top:50%;width:12px;height:8px;margin-top:-4px;
+ pointer-events:none;background:var(--label);
+ -webkit-mask:url("data:image/svg+xml;charset=utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 1.5 6 6l4.5-4.5'/%3E%3C/svg%3E") center/contain no-repeat;
+ mask:url("data:image/svg+xml;charset=utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 1.5 6 6l4.5-4.5'/%3E%3C/svg%3E") center/contain no-repeat}
+dialog#newwork .selwrap{display:block}
+.wbar form.toolbar .selwrap{flex:none}
+@media (max-width:640px){
+ form.toolbar .selwrap:not(.selinline){display:block;width:100%;flex:1 1 100%}
+ form.toolbar .selwrap:not(.selinline) > select{width:100%}
+}
+/* A field being typed in, or reached with the keyboard, is outlined in the theme's accent, as the
+   folder field already is (fleet.css #workdir:focus), not the browser's own ring (round 77). Only
+   the Work list and New work: the board and the bug panel keep their own accent border. */
+.wbar input:not([type=checkbox]):not([type=radio]):focus-visible,form.toolbar input:not([type=checkbox]):not([type=radio]):focus-visible,
+form.toolbar select:focus-visible,.wbar select:focus-visible,
+dialog#newwork input:not([type=checkbox]):not([type=radio]):focus-visible,dialog#newwork textarea:focus-visible,
+dialog#newwork select:focus-visible{outline:2px solid var(--accent);outline-offset:-1px}
+/* The Work list's find field: a magnifier inside it, on the left, in the theme's quiet colour
+   (--label, as the placeholder), drawn as an element so it follows the theme (round 76) */
+.findwrap{position:relative;display:flex;flex:1 1 220px;min-width:0}
+.findwrap #filter{flex:1;min-width:0}
+form .findwrap #filter,body.home form .findwrap #filter{padding-left:32px}
+.findwrap .findicon{position:absolute;left:11px;top:50%;transform:translateY(-50%);color:var(--label);pointer-events:none}

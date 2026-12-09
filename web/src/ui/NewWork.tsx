@@ -200,10 +200,12 @@ export function NewWorkDialog({ open, dataOpen, parent, parents, projs, home, li
         </div>
         <p className="hint" id="projhint">{projectHint(dir, home, projs)}</p>
         <label htmlFor="under">Put it under an item (optional)</label>
-        <select id="under" name="parent" value={under} onChange={(e) => setUnder(e.target.value)}>
-          <option value="">New item of its own</option>
-          {parents.map(([k, t]) => <option key={k} value={k}>{[...t].slice(0, 90).join('')}</option>)}
-        </select>
+        <span className="selwrap">
+          <select id="under" name="parent" value={under} onChange={(e) => setUnder(e.target.value)}>
+            <option value="">New item of its own</option>
+            {parents.map(([k, t]) => <option key={k} value={k}>{[...t].slice(0, 90).join('')}</option>)}
+          </select>
+        </span>
         <label htmlFor="newtags">Tags</label>
         <input id="newtags" name="tags" placeholder="comma separated, e.g. cadre, ux" value={tagText}
           onChange={(e) => setTagText(e.target.value)} />
