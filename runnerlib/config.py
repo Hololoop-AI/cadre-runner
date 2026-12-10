@@ -66,13 +66,17 @@ DEFAULTS = {
     # sonnet` in a thread switches it. `thread_effort` is how hard it thinks:
     # Opus at `medium` is nearly as quick as Sonnet and answers better (driver,
     # 8 Nov 2026); it thinks less often than at `high`, and when it does, that
-    # thinking streams into the chat window while you wait.
+    # thinking streams into the chat window while you wait. `thread_tools`
+    # lets a thread use more tools than reading, the web and skills (an MCP
+    # server's tools, say: "mcp__<server>"). Its built-in tools write only its
+    # page; a tool listed here can do whatever that tool does.
     "learning": {
         "cards": "personal",
         "cards_dir": "~/.local/share/cadre",
         "team_cards_from": [],
         "thread_model": "opus",
         "thread_effort": "medium",
+        "thread_tools": [],
     },
 }
 

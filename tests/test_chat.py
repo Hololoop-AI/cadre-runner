@@ -247,11 +247,13 @@ def test_the_seeded_command_streams_with_thinking_text():
 # --------------------------------------------------------------------------- agent questions
 
 
-def test_the_task_prompt_tells_the_agent_how_to_ask_and_read_the_answer():
+def test_the_task_prompt_tells_the_agent_never_to_open_a_thread():
+    """"The agent should not initiate user communications via threads anymore -
+    only the user can start one" (driver, 6 Dec 2026)."""
     text = tasks.prompt_text()
-    assert 'review-surface message "$CADRE_SURFACE_OUT"' in text
-    assert "review-surface poll <thread file> --timeout-ms 0 --json" in text
-    assert "Keep working; do not wait on it." in text
+    assert "review-surface message \"$CADRE_SURFACE_OUT\"" not in text
+    assert "Never start a conversation with the driver" in text
+    assert "Only the driver opens a thread" in text
 
 
 def _threads_env(monkeypatch, d, page, pending=0, status="open"):

@@ -441,7 +441,13 @@ def _anchor(p: dict) -> dict:
             "selector": str(p.get("selector") or ""),
             "tag": str(p.get("tag") or ""),
             "anchor": str(p.get("text") or "").strip(),
-            **({"section": str(p["section"])} if p.get("section") else {})}
+            **({"section": str(p["section"])} if p.get("section") else {}),
+            # which annotation action sent it (the Thread button): no typed command
+            **({"action": str(p["action"])} if p.get("action") else {}),
+            # where on the page they clicked, for a thread that opens at that spot
+            **({"point": p["point"]} if isinstance(p.get("point"), dict) else {}),
+            # and the centre of the box it came from, where the thread's card opens
+            **({"center": p["center"]} if isinstance(p.get("center"), dict) else {})}
 
 
 def _images(p: dict) -> str:
@@ -457,8 +463,11 @@ def _images(p: dict) -> str:
         lines.append(f"[the image this note is on: {p['pictured']}]")
     for a in p.get("attachments") or []:
         if isinstance(a, dict) and a.get("path"):
+            # any file can be attached now (driver, round 23): an image keeps its size, and
+            # anything else is named as a file, so the agent opens it as what it is
+            kind = "file" if a.get("type") == "file" else "image"
             size = f", {a['width']}x{a['height']}" if a.get("width") and a.get("height") else ""
-            lines.append(f"[attached image {a.get('name') or a.get('id') or 'image'}{size}: "
+            lines.append(f"[attached {kind} {a.get('name') or a.get('id') or kind}{size}: "
                          f"{a['path']}]")
     return "\n".join(lines)
 
@@ -1129,24 +1138,21 @@ def _task_bridge(cfg, reg, log, path: str, meta: dict, structured: list[dict],
         f"{len(notes)} annotation(s) back to the session")
 
 
-# An annotation that opens with `thread:` is for a side chat, not for the page:
-# select the passage, write `thread: <what about it>`, send. It opens a thread
-# beside the dialogue and costs the dialogue no round. `learn:` (or the older
-# `study:`, typed by hand) opens one that starts out teaching.
-_SIDE_RE = re.compile(r"^\s*(thread|learn|study)\s*:\s*(.+)", re.IGNORECASE | re.DOTALL)
+# A note the Thread button sent (`action: "thread"`) is for a side chat, not for
+# the page: it opens a thread beside the dialogue and costs the dialogue no
+# round. Nothing typed opens one. Page servers set up before 7 Dec 2026 still
+# put "thread: " before the words; it is dropped.
+_THREAD_PREFIX = re.compile(r"^\s*thread\s*:\s*", re.IGNORECASE)
 
 
 # The page server's Thread button (REVIEW_SURFACE_ANNOTATION_ACTIONS): it sends
-# `thread: <note>` at once on the selected passage, and the footer's "Start a
-# thread on this page" offers it too. Learning is not a button: the driver asks
-# for it inside the thread (driver, 8 Nov 2026). `up` passes this to the server
-# it starts; deploy/systemd/cadre-surface.service carries the same JSON, and
-# tests/test_up.py holds the two equal.
+# the note at once on the selected passage, marked `action: "thread"`, and the
+# footer's "Start a thread on this page" sends the same. `up` passes this to the
+# server it starts; deploy/systemd/cadre-surface.service carries the same JSON,
+# and tests/test_up.py holds the two equal.
 ANNOTATION_ACTIONS = json.dumps([{
     "id": "thread", "label": "Thread",
-    "title": "Talk about this in a side chat; ask it to teach you, or to send a note "
-             "to the page. This dialogue keeps its round",
-    "prefix": "thread: ", "deliver": "now", "fallback": "this passage",
+    "prefix": "", "deliver": "now", "fallback": "this passage",
 }], separators=(",", ":"))
 
 
@@ -1159,36 +1165,40 @@ MENU_HIDE = "send-page-and-end"
 MENU_DISABLE = "end-session"
 
 
-def _side_thread(note: dict) -> tuple[str, str] | None:
-    """(mode, topic) for a `thread:` / `learn:` / `study:` annotation, else None."""
-    m = _SIDE_RE.match(note.get("text") or "")
-    if not m or not m.group(2).strip():
+def _side_thread(note: dict) -> str | None:
+    """The topic of a note the Thread button sent (its `action` says so), else
+    None. Nothing typed opens a thread: there are no in-line commands (driver,
+    7 Dec 2026: "we want any in-line commands like this gone")."""
+    if note.get("action") != "thread":
         return None
-    return ("talk" if m.group(1).lower() == "thread" else "learn"), m.group(2).strip()
+    topic = _THREAD_PREFIX.sub("", note.get("text") or "", count=1).strip()
+    return topic or None
 
 
 def _start_thread(cfg, reg, log, path: str, meta: dict, task_id: str,
                  note: dict) -> None:
-    """Open the thread one `thread:` (or `learn:`) annotation asked for, on the
+    """Open the thread a note the Thread button sent asked for, on the
     passage it was attached to, and say so in the page's conversation panel —
     the only place the driver is looking when they press Thread. The
     thread is a side chat with an agent that stays awake (`study_thread`);
     this dialogue keeps its round."""
     from . import study_thread
-    mode, topic = _side_thread(note)
-    word = "Learning" if mode == "learn" else "Thread"
+    topic = _side_thread(note)
     try:
         rec = study_thread.start(cfg, reg, topic, task_id, path,
                                  passage=note.get("anchor") or "",
-                                 cwd=meta.get("cwd") or "", log=log, mode=mode)
+                                 cwd=meta.get("cwd") or "", log=log,
+                                 selector=note.get("selector") or "",
+                                 point=note.get("point") or None,
+                                 center=note.get("center") or None)
     except Exception as e:
-        log(f"surface: {mode} thread from {task_id} not started: {e}")
-        agent_reply(cfg, reg, log, Path(path), f"{word} not started: {e}")
+        log(f"surface: thread from {task_id} not started: {e}")
+        agent_reply(cfg, reg, log, Path(path), f"Thread not started: {e}")
         return
-    log(f"surface: {task_id} opened a {mode} thread on {topic[:80]!r} — {rec['id']}")
+    log(f"surface: {task_id} opened a thread on {topic[:80]!r} — {rec['id']}")
     name = rec["title"].split(": ", 1)[-1]
     agent_reply(cfg, reg, log, Path(path),
-                f"{'Learning thread' if mode == 'learn' else 'Thread'} open on “{name[:120]}” — it answers in the thread "
+                f"Thread open on “{name[:120]}” — it answers in the thread "
                 "window, filed under this page. This dialogue keeps its round.")
 
 

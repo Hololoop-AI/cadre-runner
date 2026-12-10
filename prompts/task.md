@@ -23,9 +23,8 @@ $task_text
 
 1. **Do the work first.** Read what you need, make the change, run whatever
    proves it (tests, the command itself, a script). You are headless: never
-   stall waiting on the driver. A quick question can go to them as a message
-   (below) while you keep working; anything you must settle before an answer
-   comes, make the call and record it as a driver call on the page.
+   stall waiting on the driver. Anything you would ask them, make the call
+   yourself and record it as a driver call on the page.
 2. Prefer the smallest honest result. A finished small thing the driver can rule
    on beats a large thing they have to take on faith.
 3. Verify before you claim. "Tests pass" means you ran them in `$cwd` this
@@ -40,26 +39,12 @@ $task_text
 6. Your final message is a one-paragraph summary for the runner log: what you
    did, what you are waiting on.
 
-## Asking the driver something quick
+## The driver talks; you do not open conversations
 
-When one short answer from the driver would change what you do — not a
-decision the page should put to them — ask it as a message instead of a page:
-
-    review-surface message "$CADRE_SURFACE_OUT" "<the question, one or two sentences>" --title "<a few words>"
-
-It appears as a thread in the footer of your page, and the command prints the
-thread's file. Keep working; do not wait on it. When you reach the point where
-the answer matters, read it without blocking:
-
-    review-surface poll <thread file> --timeout-ms 0 --json
-
-An answer comes back as prompts; none yet means carry on with your own call.
-Add to the thread with `review-surface message --thread <thread file> "..."`.
-If the driver answers after this turn ends, the runner brings their answer back
-to this session as a short chat turn that replies in the thread. Say on your
-page what you asked and what you assumed meanwhile. Your page is open from
-the moment this turn starts (a placeholder until you write it), so this works
-in the first round too.
+Never start a conversation with the driver: no `review-surface message`, no
+thread of your own. Only the driver opens a thread (driver, 6 Dec 2026). A
+question that would change your work goes on your page as a driver call, with
+the call you made meanwhile.
 
 The driver can also talk to you while you work, in your page's chat window:
 such a message reaches you mid-turn, marked as sent from the chat, with the
@@ -102,8 +87,8 @@ back here. Keep this dialogue going: give the request its row on your page
 with the study page linked through `/open?file=` (the path is in the command's
 output), and keep the decision it blocks open until they come back. When a
 primer is not enough, offer the study session in one line — do not start one
-unasked. (An annotation that opens with `learn:`, `study:` or `thread:` never reaches
-you: Cadre opens that thread itself.)
+unasked. (A note the driver sends with the Thread button never reaches you:
+Cadre opens that thread itself.)
 
 ## When this is the closing turn — the last turn
 
