@@ -74,6 +74,16 @@ class ParseTest(unittest.TestCase):
         from runnerlib.tasks import format_feedback
         self.assertIn(line, format_feedback(free))
 
+    def test_an_attached_file_is_named_as_a_file(self):
+        """Any file can be attached now (driver, round 23): a PDF reaches the
+        agent as a file, by its name and path, not as an image."""
+        doc = {"id": "cd.pdf", "type": "file", "path": "/state/attachments/k/cd.pdf",
+               "mime": "application/pdf", "name": "plan.pdf"}
+        _, _, free = _parse_feedback(poll_line("feedback", [
+            {"uid": "1", "prompt": "see this", "attachments": [doc]}]))
+        self.assertEqual(free[0]["text"],
+                         "see this\n\n[attached file plan.pdf: /state/attachments/k/cd.pdf]")
+
     def test_annotation_anchor_survives(self):
         """The audit's finding: the payload carries uid/selector/tag/text and
         only `prompt` was kept, so the agent got a floating sentence."""

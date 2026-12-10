@@ -18,6 +18,7 @@ Run directly: python3 -m pytest -q tests/test_study_thread.py
 """
 
 import json
+import re
 
 import pytest
 
@@ -34,6 +35,8 @@ def quiet(monkeypatch):
     monkeypatch.setattr(surface, "_run_cli",
                         lambda args, timeout=25: calls.append(args) or "")
     monkeypatch.setattr(surface.board_events, "emit", lambda *a, **k: None)
+    # no page server: the opening message is not posted (tests that need it say so)
+    monkeypatch.setattr(study_thread, "_post_as_driver", lambda key, text: False)
     return calls
 
 
@@ -205,6 +208,23 @@ def test_an_idle_engine_goes_to_sleep_and_keeps_its_session(quiet, monkeypatch):
     assert rec["status"] == "asleep" and rec["session_id"] == "sess-thread" and rec["pid"] == 0
 
 
+def test_an_archived_thread_stops_its_agent_and_keeps_its_session(quiet):
+    """Archive, not end (driver, round 24): the page answers the poll with
+    "archived", the agent stops to free the machine, and the thread is left
+    asleep, not ended, so a later message wakes the same conversation."""
+    cfg, t = make_thread(quiet)
+
+    def cli(args, timeout=25):
+        return json.dumps({"status": "archived"})
+
+    agent = FakeAgent(["first answer"])
+    assert study_thread.run(cfg, t["id"], cli=cli, agent_factory=lambda a, c: agent,
+                            log=lambda *a: None) == "archived"
+    rec = study_thread.load(cfg, t["id"])
+    assert agent.closed
+    assert rec["status"] == "asleep" and rec["session_id"] == "sess-thread" and rec["pid"] == 0
+
+
 def test_the_daemon_wakes_a_sleeping_thread_only_when_a_message_waits(quiet):
     cfg, t = make_thread(quiet)
     page = t["page"]
@@ -320,7 +340,7 @@ class DiesSecond(FakeAgent):
 
 def test_an_agent_that_dies_mid_answer_is_restarted_once_then_the_driver_is_told(quiet):
     for after_restart, told in ((FakeAgent(["recovered", "bye"]), "recovered"),
-                                (Broken([]), study_thread.RETRY_LATER)):
+                                (Broken([]), "BROKEN")):
         cfg, t = make_thread(quiet)
         agents = [DiesSecond(["first"]), after_restart, FakeAgent(["bye"])]
         calls = []
@@ -330,7 +350,14 @@ def test_an_agent_that_dies_mid_answer_is_restarted_once_then_the_driver_is_told
         ], calls)
         assert study_thread.run(cfg, t["id"], cli=cli, agent_factory=lambda a, c: agents.pop(0),
                                 log=lambda *a: None) == "ended"
-        assert calls[1][calls[1].index("--agent-reply") + 1] == told
+        said = calls[1][calls[1].index("--agent-reply") + 1]
+        if told == "BROKEN":
+            # the driver is told what went wrong, not only that it did (7 Dec 2026)
+            assert said.startswith("The reply could not be completed: ") and said.endswith("start a new thread from Threads."), "it ends with what to do"
+            assert said != study_thread.RETRY_LATER
+            assert "stopped running" in said, "in words a person can act on"
+        else:
+            assert said == told
 
 
 def test_an_error_result_from_the_cli_is_a_failure_not_an_answer():
@@ -356,13 +383,13 @@ def test_a_thread_started_to_talk_opens_on_the_passage_and_offers_study(quiet):
     cfg, reg = parent(work)
     t = study_thread.start(cfg, reg, "this passage", "task-parent", "/pages/p.html",
                            passage="Three clinics quote a price that includes aftercare.",
-                           spawn=lambda *a: 1, mode="talk")
+                           spawn=lambda *a: 1)
     # nothing typed: the thread is named by the passage, not by the fallback
-    assert t["mode"] == "talk"
+    assert "mode" not in t, "one kind of thread (driver, 5 Dec 2026)"
     assert t["title"] == "Thread: Three clinics quote a price that includes aftercare."
     page = study_thread.thread_dir(cfg, t["id"]) / "page.html"
     assert "<h1>Thread: Three clinics" in page.read_text()
-    assert "teach you" in page.read_text() and "send a note" in page.read_text(), \
+    assert "teach you" in page.read_text() and "add an annotation" in page.read_text(), \
         "the page says what else the thread does"
     assert surface.sessions(cfg)[str(page)]["title"].startswith("Thread: Three clinics")
 
@@ -373,52 +400,109 @@ def test_a_thread_started_to_talk_opens_on_the_passage_and_offers_study(quiet):
         "it can send a note to its own page, and no other"
     assert not any(a in ("Edit", "Write", "Bash") for a in allowed), "still no blanket writes"
     prompt = argv[argv.index("--append-system-prompt") + 1]
-    assert study_thread.OPENING["talk"] in prompt
+    assert study_thread.OPENING in prompt
     assert "edits nothing in that folder" in prompt
     assert "study \"<the topic, in their words>\" --from task-parent" in prompt
     assert "numbered options" in prompt and "One of them is always to learn about" in prompt
     assert f"study-thread promote {t['id']}" in prompt and "Never send one they have not seen" in prompt
 
     # a long passage is cut for the title; a typed note names it as typed
-    long = study_thread.thread_title("talk", "this passage", "word " * 40)
+    long = study_thread.thread_title("this passage", "word " * 40)
     assert long.startswith("Thread: word word") and long.endswith("…") and len(long) <= 70
-    assert study_thread.thread_title("learn", "why aftercare", "x") == "Learn: why aftercare"
-    assert study_thread.thread_title("study", "why aftercare", "x") == "Learn: why aftercare", \
-        "records from before the rename say study"
-    with pytest.raises(ValueError, match="not a thread mode"):
-        study_thread.start(cfg, reg, "q", "task-parent", "", spawn=lambda *a: 1, mode="chat")
+    assert study_thread.thread_title("why aftercare", "x") == "Thread: why aftercare"
+    # attached files ride in the text as lines; the title keeps only the words, on one line
+    with_file = "why aftercare\nand when\n\n[attached file plan.pdf: /state/att/abc.pdf]"
+    assert study_thread.thread_title(with_file, "x") == "Thread: why aftercare and when"
 
 
-def test_a_learning_thread_teaches_explanation_first_and_an_old_study_record_still_runs(quiet):
-    """"Study sounds too much like you're reviewing content that you know ... The
-    idea would usually be to actually learn about an unknown thing on the page
-    via explanation" (driver, 8 Nov 2026)."""
+def test_one_kind_of_thread_teaches_when_asked_and_old_mode_records_still_run(quiet):
+    """"Predefined modes are an unnecessary pigeon hole at this point" (driver,
+    5 Dec 2026): one kind of thread; it teaches, explanation first, when asked.
+    Records that still carry a `mode` run the same."""
     cfg, t = make_thread(quiet)
-    assert t["mode"] == "learn" and t["title"] == "Learn: why the lock"
+    assert t["title"] == "Thread: why the lock" and "mode" not in t
     prompt = study_thread.system_prompt(cfg, t)
-    assert study_thread.OPENING["learn"] in prompt
+    assert study_thread.OPENING in prompt
     flat = " ".join(prompt.split())
     assert "Explain first" in flat and "do not quiz them on it cold" in flat
-    assert "Tie it to the decision" in flat and "Leave out trivia" in flat
-    old = {**t, "mode": "study"}
-    assert study_thread.OPENING["learn"] in study_thread.system_prompt(cfg, old)
+    for old in ("learn", "study", "talk"):
+        assert study_thread.OPENING in study_thread.system_prompt(cfg, {**t, "mode": old})
 
 
-def test_a_settled_note_is_carried_to_the_page_and_rides_its_next_round(quiet, monkeypatch):
-    """"We will need a way to promote a conversation conclusion to the main
-    agent, possibly adding something to the queue" (driver, 8 Nov 2026)."""
-    posted = []
+def test_a_settled_note_lands_in_the_pages_own_queue(quiet, monkeypatch):
+    """Bug report, 3 Dec 2026: "the note is stated to be queued, but doesn't
+    appear in the 'queued' panel for the user to see/delete/edit". The note
+    goes into the page's queue on the page server, attached to the passage,
+    and nothing is kept on the runner's side (it would arrive twice)."""
+    posted, queued = [], []
     monkeypatch.setattr(study_thread, "_post", lambda url, text: posted.append((url, text)) or True)
+    monkeypatch.setattr(study_thread, "_queue", lambda key, prompt: queued.append((key, prompt)) or True)
     work = scratch()
     cfg, reg = parent(work)
     _record(cfg, "/pages/p.html", "pagekey")
     t = study_thread.start(cfg, reg, "this passage", "task-parent", "/pages/p.html",
-                           passage="Clinic B includes aftercare", spawn=lambda *a: 1, mode="talk")
+                           passage="Clinic B includes aftercare", spawn=lambda *a: 1)
+
+    note = study_thread.promote(cfg, t["id"], "Make clinic B the pick.")
+    assert note["queued"] is True and note["task"] == "task-parent"
+    key, prompt = queued[-1]
+    assert key == "pagekey"
+    assert prompt["prompt"].startswith("From the thread “Clinic B includes aftercare”: ")
+    assert prompt["prompt"].endswith("Make clinic B the pick.")
+    assert prompt["text"] == "Clinic B includes aftercare"
+    assert prompt["thread_title"] == t["title"], "the thread's window lists the notes it sent"
+    assert posted == [], "no reply on the page: the note itself is in the queue"
+    assert tasks.carried(cfg, "task-parent") == [], "not also carried: it would arrive twice"
+
+
+def test_the_queue_write_is_a_push_to_the_pages_queued_notes(monkeypatch):
+    seen = {}
+
+    class Resp:
+        status = 200
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    def fake(req, timeout=0):
+        seen.update(url=req.full_url, origin=req.get_header("Origin"),
+                    body=json.loads(req.data))
+        return Resp()
+    monkeypatch.setattr("urllib.request.urlopen", fake)
+    monkeypatch.setattr(surface, "upstream", lambda: "http://127.0.0.1:4000/")
+    assert study_thread._queue("abc", {"prompt": "x"})
+    assert seen["url"] == "http://127.0.0.1:4000/api/abc/queued-notes"
+    assert seen["origin"] is None, "an agent call, not a browser one"
+    assert seen["body"] == {"prompt": {"prompt": "x"}}
+
+
+def test_a_threads_first_page_leaves_what_a_thread_is_to_the_page_server(quiet):
+    """The page server's chat window says what every thread is, in one text
+    for all of them (driver, round 18: an older thread still showed the old
+    line its own page carried)."""
+    work = scratch()
+    cfg, reg = parent(work)
+    t = study_thread.start(cfg, reg, "q", "task-parent", "", spawn=lambda *a: 1)
+    html = (study_thread.thread_dir(cfg, t["id"]) / "page.html").read_text()
+    assert "review-surface:about" not in html
+    assert "review-surface:…" in study_thread.PROMPT.read_text(), "the agent keeps the other lines"
+
+def test_a_settled_note_is_carried_to_the_page_when_the_page_server_will_not_queue_it(quiet, monkeypatch):
+    """"We will need a way to promote a conversation conclusion to the main
+    agent, possibly adding something to the queue" (driver, 8 Nov 2026)."""
+    posted = []
+    monkeypatch.setattr(study_thread, "_post", lambda url, text: posted.append((url, text)) or True)
+    monkeypatch.setattr(study_thread, "_queue", lambda key, prompt: False)
+    work = scratch()
+    cfg, reg = parent(work)
+    _record(cfg, "/pages/p.html", "pagekey")
+    t = study_thread.start(cfg, reg, "this passage", "task-parent", "/pages/p.html",
+                           passage="Clinic B includes aftercare", spawn=lambda *a: 1)
 
     note = study_thread.promote(cfg, t["id"], "Make clinic B the pick: aftercare is included.")
     assert note["task"] == "task-parent"
     assert posted[-1][0].endswith("/api/pagekey/agent-reply")
-    assert posted[-1][1].startswith("Queued for this page's next round, from the thread")
+    assert posted[-1][1].startswith("Kept for this page's next round, from the thread")
+    assert "not in this page's queue panel" in posted[-1][1], "it does not claim to be queued"
     with pytest.raises(ValueError):
         study_thread.promote(cfg, t["id"], "   ")
 
@@ -520,3 +604,171 @@ def test_an_image_in_a_study_thread_reaches_the_tutor():
     text = study_thread.message_text([{"prompt": "what is this?", "attachments": [img]},
                                       {"prompt": "", "attachments": [img]}])
     assert text.count("[attached image b.png: /att/k/b.png]") == 2
+
+
+def test_a_thread_can_search_the_web_load_skills_and_read_the_projects_dirs(monkeypatch):
+    """Bug report, 3 Dec 2026: "no web access (worst one); not able to load
+    skills (pretty bad); limited read access compared to main session". It
+    still writes only its own page."""
+    from runnerlib import projects
+    cfg = FakeCfg(scratch())
+    other = scratch()
+    monkeypatch.setattr(projects, "load", lambda d: {"proj": {"dirs": ["/repo", str(other)]}})
+    rec = {"id": "thread-20261203-000000-abcdef", "page": "/t/page.html", "cwd": "/repo",
+           "model": "opus", "topic": "why", "fork_from": "s", "session_id": "",
+           "project": "proj"}
+    argv = study_thread.claude_argv(cfg, rec)
+    allowed = argv[argv.index("--allowedTools") + 1: argv.index("--append-system-prompt")]
+    assert {"WebSearch", "WebFetch", "Skill"} <= set(allowed)
+    assert not any(a in ("Edit", "Write", "Bash") for a in allowed), "still no blanket writes"
+    dirs = argv[argv.index("--add-dir") + 1: argv.index("--allowedTools")]
+    assert dirs == [str(other)], "the project's other directories; its cwd is already readable"
+
+    cfg.learning = {"thread_tools": ["mcp__search"]}
+    argv = study_thread.claude_argv(cfg, {**rec, "project": ""})
+    assert "mcp__search" in argv and "--add-dir" not in argv
+    # one name written without brackets is one tool, not one per letter
+    cfg.learning = {"thread_tools": "mcp__search"}
+    argv = study_thread.claude_argv(cfg, {**rec, "project": ""})
+    assert "mcp__search" in argv and "m" not in argv
+
+
+class RefusingAgent(FakeAgent):
+    """Refuses every message on the models in `refuse`, as the API does when a
+    model's safeguards flag it."""
+
+    def __init__(self, answers, model, refuse):
+        super().__init__(answers)
+        self.model, self.refuse = model, refuse
+
+    def ask(self, text):
+        if self.model in self.refuse:
+            self.asked.append(text)
+            raise RuntimeError("the agent answered with an error: API Error: Opus 5.5's "
+                               "safeguards flagged this message. Claude Code can't respond "
+                               "to this message with Opus")
+        return super().ask(text)
+
+
+def test_a_refused_message_says_why_and_the_thread_carries_on_with_another_model(quiet):
+    """A deployment, 5 Dec 2026: "all my requests except the first one kept failing with
+    'That answer failed'". The API refused on Opus, and every retry carried the
+    refused message."""
+    cfg, t = make_thread(quiet)
+    started = []
+
+    def factory(argv, cwd):
+        model = argv[argv.index("--model") + 1]
+        started.append(model)
+        return RefusingAgent(["on sonnet", "and again", "bye"], model, {"opus"})
+    cli = scripted_cli([
+        {"status": "feedback", "prompts": [{"prompt": "simulate a chain of thought", "tag": "message"}]},
+        {"status": "feedback", "prompts": [{"prompt": "and now?", "tag": "message"}]},
+        {"status": "ended", "prompts": []},
+    ], calls := [])
+    rec = study_thread.load(cfg, t["id"])
+    rec["session_id"] = "sess-thread"
+    study_thread.save(cfg, rec)
+    study_thread.run(cfg, t["id"], cli=cli, agent_factory=factory, log=lambda *a: None)
+    replies = [c[c.index("--agent-reply") + 1] for c in calls if "--agent-reply" in c]
+    assert started[:2] == ["opus", "sonnet"]
+    assert replies[0].startswith("opus declined to answer this message because Anthropic's safety check flagged it")
+    assert replies[0].endswith("on sonnet") and "That answer failed" not in replies[0]
+    assert replies[1] == "and again", "later messages are answered, not failed"
+    assert study_thread.load(cfg, t["id"])["model"] == "sonnet"
+
+
+def test_a_poll_that_overruns_does_not_end_the_engine(quiet):
+    import subprocess
+    cfg, t = make_thread(quiet)
+    rec = study_thread.load(cfg, t["id"])
+    rec["session_id"] = "sess-thread"
+    study_thread.save(cfg, rec)
+    responses = [None, {"status": "feedback", "prompts": [{"prompt": "hi", "tag": "message"}]},
+                 {"status": "ended", "prompts": []}]
+    calls = []
+
+    def cli(args, timeout=25):
+        calls.append(args)
+        r = responses.pop(0)
+        if r is None:
+            raise subprocess.TimeoutExpired(args, timeout)
+        return json.dumps(r)
+    agent = FakeAgent(["hello", "bye"])
+    assert study_thread.run(cfg, t["id"], cli=cli, agent_factory=lambda a, c: agent,
+                            log=lambda *a: None) == "ended"
+    assert agent.asked[0] == "hi", "it listened again and answered"
+
+
+def test_the_opening_message_is_in_the_chat_and_answered_from_the_first_poll(quiet, monkeypatch):
+    """"The opening user message does not go in the chat box, like any
+    consequent ones do" (driver, 6 Dec 2026)."""
+    posted = []
+    monkeypatch.setattr(study_thread, "_post_as_driver",
+                        lambda key, text: posted.append((key, text)) or True)
+
+    class Known(dict):  # the page server knows every page: each has a key
+        def get(self, path, default=None):
+            return {"key": "threadkey00000001"}
+    monkeypatch.setattr(surface, "sessions", lambda cfg: Known())
+    work = scratch()
+    cfg, reg = parent(work)
+    t = study_thread.start(cfg, reg, "why the lock", "task-parent", "/pages/p.html",
+                           passage="with reg.lock(): reg.save()", spawn=lambda *a: 1)
+    assert [text for _, text in posted] == ["why the lock"]
+    assert study_thread.load(cfg, t["id"])["opened_in_chat"] is True
+    agent, calls = FakeAgent(["first answer", "bye"]), []
+    cli = scripted_cli([
+        {"status": "feedback", "prompts": [{"prompt": "why the lock", "tag": "message"}]},
+        {"status": "ended", "prompts": []},
+    ], calls)
+    study_thread.run(cfg, t["id"], cli=cli, agent_factory=lambda a, c: agent, log=lambda *a: None)
+    assert "--agent-reply" not in calls[0], "nothing is answered before the chat's message arrives"
+    assert agent.asked[0].endswith("Their first message:\n\nwhy the lock")
+    assert study_thread.OPENING in agent.asked[0], "the brief rides that first answer"
+    # nothing typed (the card's fallback): the chat shows the passage it is about
+    assert study_thread.opening_words("this passage", "Clinic B includes aftercare") == \
+        "About this passage: “Clinic B includes aftercare”"
+
+
+def test_the_step_the_chat_shows_reads_as_words():
+    """The chat window shows the latest step as one phrase (driver, 6 Dec 2026)."""
+    def ev(name, args):
+        return {"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "name": name, "input": args}]}}
+    assert study_thread.progress_lines(ev("Grep", {"pattern": "aftercare"})) == ["Searching for aftercare…"]
+    assert study_thread.progress_lines(ev("Grep", {"pattern": "CHIMES|freq"})) == ["Searching the project…"]
+    assert study_thread.progress_lines(ev("WebSearch", {"query": "x"})) == ["Searching the web…"]
+    assert study_thread.progress_lines(ev("Skill", {})) == ["Loading a skill…"]
+
+
+
+def test_a_thread_started_on_a_passage_says_where_on_its_page(quiet):
+    """Threads started from the annotation box show as a card at their element
+    (driver, 8 Dec 2026); the page server reads where from the thread's page."""
+    work = scratch()
+    cfg, reg = parent(work)
+    t = study_thread.start(cfg, reg, "why?", "task-parent", "/pages/p.html",
+                           passage="Clinic B includes aftercare", spawn=lambda *a: 1,
+                           selector="main > p:nth-of-type(2)")
+    html = (study_thread.thread_dir(cfg, t["id"]) / "page.html").read_text()
+    assert '<meta name="review-surface:anchor" content="main &gt; p:nth-of-type(2)">' in html
+    assert '<meta name="review-surface:anchor-text" content="Clinic B includes aftercare">' in html
+    assert t["anchor"] == "main > p:nth-of-type(2)"
+    # the page as a whole, with no click, has nowhere to hang it
+    t2 = study_thread.start(cfg, reg, "why?", "task-parent", "/pages/p.html", spawn=lambda *a: 1,
+                            selector="body")
+    assert t2["anchor"] == "" and "review-surface:anchor" not in (
+        study_thread.thread_dir(cfg, t2["id"]) / "page.html").read_text()
+    # with the click (driver, 8 Dec 2026: it "defaults to a top left corner"), it opens at the click
+    t3 = study_thread.start(cfg, reg, "why?", "task-parent", "/pages/p.html", spawn=lambda *a: 1,
+                            selector="body", point={"x": 640, "y": 1210}, center={"x": 700, "y": 1290})
+    assert t3["anchor"] == "body" and t3["anchor_point"] == [640, 1210]
+    # the page names its body "html > body" too: the same whole page
+    t4 = study_thread.start(cfg, reg, "why?", "task-parent", "/pages/p.html", spawn=lambda *a: 1,
+                            selector="html > body")
+    assert t4["anchor"] == "", "no click, the whole page: nowhere to hang it"
+    head = (study_thread.thread_dir(cfg, t3["id"]) / "page.html").read_text()
+    assert '<meta name="review-surface:anchor-point" content="640,1210">' in head
+    assert '<meta name="review-surface:anchor-center" content="700,1290">' in head, \
+        "where the annotation box was: the card takes its place (9 Dec 2026)"

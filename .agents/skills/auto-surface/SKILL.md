@@ -102,6 +102,15 @@ when the page is ruled on and the stills are what remain.
    scrollbars, so launch it with `ignoreDefaultArgs: ['--hide-scrollbars']`:
    otherwise a white scrollbar or a page that scrolls sideways looks fine to
    you and broken to the driver.
+   **Reviewing many small UI details** (labels, placeholders, status words,
+   explanations, icons, buttons, spacing, a marker's look): one table row per
+   detail, with three columns: where it appears and how to get there, what it
+   is or says now, and a picture of exactly that element, cropped to it
+   (Playwright's `locator.screenshot`), in the row. The driver rules on each
+   detail on its own and never hunts for which part of a screen a row means
+   (driver, 8 Dec 2026). A detail no screenshot can show, such as a tooltip, a
+   hover state or something that only appears later, says so in its picture
+   cell, or shows the state it is in after you bring it about.
 3. **Record the full flow as a video** when it involves more than one screen, or
    something that happens on its own (a live update, an agent reply): open a
    Playwright context with `recordVideo`, run the flow, then close the context so
