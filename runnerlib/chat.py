@@ -102,6 +102,14 @@ def _post(url: str, body: dict) -> bool:
         return False
 
 
+def post_turn_ended(key: str) -> bool:
+    """A round's agent exited: its thinking at the end of the page's chat stops
+    showing as live at once, rather than five minutes after its last thought.
+    A round ends by rewriting its page, not with a reply in the chat. A page
+    server too old for the route answers 404, and the five minutes stand."""
+    return _post(api(key, "agent-turn-ended"), {})
+
+
 def post_reply(key: str, text: str) -> bool:
     """The session's answer, into the chat it was asked in. Direct HTTP rather
     than `poll --agent-reply`: that rides a poll, which would consume whatever

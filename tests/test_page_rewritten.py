@@ -113,3 +113,24 @@ def test_a_run_from_before_page_mtime_was_recorded_is_taken_at_its_word(daemon):
         del run["page_mtime"]
     reap()
     assert opened == [str(page)] and len(spawned) == 1
+
+
+def test_a_reaped_round_tells_its_page_chat_the_turn_ended(daemon, monkeypatch):
+    """Driver, round 39: "Thinking…" in the page's chat clears when the round's
+    agent exits, not five minutes after its last thought."""
+    pipeline, cfg, reg, page, start, reap, spawned, opened = daemon
+    ended = []
+    monkeypatch.setattr(pipeline.chat_mod, "post_turn_ended", lambda key: ended.append(key) or True)
+    start("<p>round one</p>")
+    page.write_text("<p>round two</p>")
+    reap()
+    assert ended == [pipeline.surface_mod.page_key(page)]
+
+
+def test_a_round_asked_again_for_its_page_has_not_ended(daemon, monkeypatch):
+    pipeline, cfg, reg, page, start, reap, spawned, opened = daemon
+    ended = []
+    monkeypatch.setattr(pipeline.chat_mod, "post_turn_ended", lambda key: ended.append(key) or True)
+    start("<p>round one</p>")
+    reap()                       # no page: the same session is asked again
+    assert ended == [], "the agent is still at it"
