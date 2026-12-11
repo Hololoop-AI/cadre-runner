@@ -47,6 +47,9 @@ def _no_live_page_server(monkeypatch, request):
         raise OSError("the test suite never talks to a real page server")
 
     monkeypatch.setattr(surface, "_run_cli", refused)
+    # a reaped round tells its page's chat it ended: never a real server here
+    from runnerlib import chat
+    monkeypatch.setattr(chat, "post_turn_ended", lambda key: False)
     monkeypatch.setattr(surface, "_create_session_quietly", refused)
 
 

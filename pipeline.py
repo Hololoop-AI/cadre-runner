@@ -537,6 +537,10 @@ def _reap_tasks(cfg, reg):
                 chat_mod.finish(reg, log, task_id, run, ok, result)
             else:
                 _reap_round(cfg, rec, task_id, run, ok, result, page)
+                # The round's thinking went to its page's chat; say it is over, so
+                # "Thinking…" clears there now (a chat turn ends with its reply).
+                if page and surface_mod.available():
+                    chat_mod.post_turn_ended(surface_mod.page_key(page))
             if page and surface_mod.available():
                 # Questions the agent asked in message threads and the driver
                 # answered while this turn ran, or after it stopped reading

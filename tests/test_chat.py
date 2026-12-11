@@ -152,6 +152,12 @@ def test_a_finished_chat_posts_its_answer_and_opens_no_page(posts, monkeypatch):
     assert opened == [] and rec["active_runs"] == {} and rec["iteration"] == 3
 
 
+@pytest.mark.own_page_server_fakes   # `posts` fakes the server under post_turn_ended
+def test_turn_ended_posts_to_the_page_route(posts):
+    assert chat.post_turn_ended("aaaaaaaaaaaaaaa1")
+    assert posts == [(f"{surface.upstream()}/api/aaaaaaaaaaaaaaa1/agent-turn-ended", {})]
+
+
 def test_a_failed_chat_says_so_in_the_chat(posts):
     chat.finish(FakeReg(), lambda *a: None, "task-demo", {"reply_key": "k1"}, False, "")
     assert "could not answer" in posts[0][1]["text"]
