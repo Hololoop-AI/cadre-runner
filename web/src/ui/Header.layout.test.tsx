@@ -28,11 +28,11 @@ const css = ['fleet.css', 'scrollbars.css', 'shell.css', 'groups.css', 'bug.css'
 const menu = <button type="button" className="cmenu" aria-label="Menu">≡</button>;
 
 /** The page around the bar, as the app nests it: body.home > #root > .cmainwrap > .wrap.cdash. */
-function page(groupName: string): string {
+function page(groupName: string, cost = true): string {
   // the bell draws only inside the app's notification center, as in the app
   const bar = renderToStaticMarkup(
     <NotificationCenter>
-      <Header weekUsd={6190} live="on" snapshot="" onNewWork={() => {}} groupName={groupName} menu={menu} links={false} />
+      <Header weekUsd={cost ? 6190 : undefined} live="on" snapshot="" onNewWork={() => {}} groupName={groupName} menu={menu} links={false} />
     </NotificationCenter>,
   );
   return `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -69,24 +69,24 @@ describe.skipIf(!chrome)('New work on a phone, measured', () => {
     const browser = await chromium.launch({ executablePath: chrome });
     const problems: string[] = [];
     try {
-      for (const group of ['', 'dev', 'holo', 'Other', 'personal']) {
+      for (const [group, cost] of [['', true], ['dev', true], ['holo', true], ['Other', true], ['personal', true], ['dev', false], ['personal', false]] as const) {
         const ctx = await browser.newContext({ viewport: { width: 320, height: 700 }, isMobile: true });
         const tab = await ctx.newPage();
-        await tab.setContent(page(group));
+        await tab.setContent(page(group, cost));
         // the bar's classes from the title as this browser draws it, as the app decides them in a phone
         const title = `Cadre${group ? '.' + group : ''}`;
         const width = (await tab.evaluate(
           ([t, font]) => { const c = document.createElement('canvas').getContext('2d')!; c.font = font; return c.measureText(t).width; },
           [title, TITLE_FONT],
         )) as number;
-        const classes = newWorkFitFor(width, true, false);
+        const classes = newWorkFitFor(width, cost, false);
         await tab.evaluate((c) => { document.querySelector('header')!.className = c; }, classes);
         let fitRun = 0;
         for (let w = 320; w <= 640; w += 2) {
           await tab.setViewportSize({ width: w, height: 700 });
           const m = (await tab.evaluate(MEASURE)) as { shown: boolean; fits: boolean; gaps: number[] };
           fitRun = m.fits ? fitRun + 2 : 0;
-          const name = `Cadre${group ? '.' + group : ''} at ${w}px`;
+          const name = `Cadre${group ? '.' + group : ''}${cost ? '' : ' (no cost link)'} at ${w}px`;
           if (m.shown && !m.fits) problems.push(`${name}: the words show but do not fit`);
           if (!m.shown && fitRun > 8) problems.push(`${name}: the words fit (for ${fitRun} px) but only the + shows`);
           if (m.gaps[0] !== m.gaps[1]) problems.push(`${name}: uneven gaps ${m.gaps.join(' and ')}`);

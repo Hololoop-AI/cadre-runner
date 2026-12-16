@@ -13,6 +13,11 @@ describe('where New work keeps its words', () => {
   it('has a width rule for every class it can name', () => {
     const css = needRules();
     for (const title of ['Cadre', 'Cadre.dev', 'Cadre.holo', 'Cadre.a-really-long-domain-name'])
-      for (const c of newWorkFit(title, true, true).split(' ')) expect(css).toContain(`header.${c} #newworkbtn .nwlabel`);
+      for (const [cost, links] of [[true, true], [true, false], [false, false]])
+        for (const c of newWorkFit(title, cost, links).split(' ')) expect(css).toContain(`header.${c} #newworkbtn .nwlabel`);
+  });
+  it('leaves a bar without the board links alone beside the rail', () => {
+    expect(newWorkFit('Cadre.dev', true, false)).not.toMatch(/nwfit-r/);
+    expect(needRules()).not.toMatch(/max-width:649px/);
   });
 });

@@ -25,7 +25,8 @@ const PLUS = (
 export const TITLE_FONT = '600 20px Georgia, serif';
 /** The rest of a phone's bar, in px: menu, + New work with its words, bug, bell, gaps and edges.
  * Measured in Chromium on 16 Dec 2026 with the words drawn as they are (Cadre.dev fits from
- * 384 px, Cadre.holo from 392 px), plus 2 px. */
+ * 384 px, Cadre.holo from 392 px), plus 2 px. Not counted: the machine switcher a phone's bar
+ * carries with two or more machines; there the title's ellipsis (shell.css) is what gives way. */
 const BAR_REST = 292;
 /** At 360 px and below the bar's gaps are 6 px instead of 12 (bell.css): measured, Cadre.dev fits
  * from 354 px there (4 px more kept spare), which a rule for the wider gaps hid (driver, 16 Dec 2026). */
@@ -65,8 +66,9 @@ export function newWorkFitFor(width: number, cost = true, links = false): string
   const narrow = Math.min(364, Math.max(300, up(t + NARROW_BAR_REST, FINE)));
   const phone = Math.min(484, Math.max(360, up(t + BAR_REST, FINE)));
   const wide = Math.min(652, Math.max(480, up(t + BAR_REST + (cost ? COST_LINK : 0), FINE)));
-  const rail = links ? Math.min(800, Math.max(650, up(t + RAIL_LINKS_REST, STEP))) : 650;
-  return `nwfit-n${narrow} nwfit-p${phone} nwfit-w${wide} nwfit-r${rail}`;
+  const base = `nwfit-n${narrow} nwfit-p${phone} nwfit-w${wide}`;
+  // beside the rail a bar without those links always has room: no class, so no rule hides the words
+  return links ? `${base} nwfit-r${Math.min(800, Math.max(660, up(t + RAIL_LINKS_REST, STEP)))}` : base;
 }
 
 /** The width rules for every class newWorkFit can name: below its width, only the +. */
@@ -78,7 +80,7 @@ export function needRules(): string {
   for (let w = 300; w <= 364; w += FINE) add(`nwfit-n${w}`, `(max-width:${Math.min(w, 361) - 1}px)`);
   for (let w = 360; w <= 484; w += FINE) add(`nwfit-p${w}`, `(min-width:361px) and (max-width:${Math.min(w, 481) - 1}px)`);
   for (let w = 480; w <= 652; w += FINE) add(`nwfit-w${w}`, `(min-width:481px) and (max-width:${Math.min(w, 641) - 1}px)`);
-  for (let w = 650; w <= 800; w += STEP) add(`nwfit-r${w}`, `(min-width:641px) and (max-width:${w - 1}px)`);
+  for (let w = 660; w <= 800; w += STEP) add(`nwfit-r${w}`, `(min-width:641px) and (max-width:${w - 1}px)`);
   return rules.join('\n');
 }
 
