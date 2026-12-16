@@ -24,16 +24,17 @@ const PLUS = (
 /** The title's font: fleet.css, body.home header h1. */
 export const TITLE_FONT = '600 20px Georgia, serif';
 /** The rest of a phone's bar, in px: menu, + New work with its words, bug, bell, gaps and edges.
- * Measured in Chromium on 16 Dec 2026 (Cadre.dev fits from 376 px, Cadre.holo from 384 px), plus
- * 2 px: the old estimate of 293, rounded up to 10 px, hid the words on 390 px phones they fit on. */
-const BAR_REST = 285;
-/** At 360 px and below the bar's gaps are 6 px instead of 12 (bell.css): 30 px more room. */
-const NARROW_BAR_REST = 255;
+ * Measured in Chromium on 16 Dec 2026 with the words drawn as they are (Cadre.dev fits from
+ * 384 px, Cadre.holo from 392 px), plus 2 px. */
+const BAR_REST = 292;
+/** At 360 px and below the bar's gaps are 6 px instead of 12 (bell.css): measured, Cadre.dev fits
+ * from 354 px there (4 px more kept spare), which a rule for the wider gaps hid (driver, 16 Dec 2026). */
+const NARROW_BAR_REST = 265;
 /** Between 481 and 640 px the 7-day cost link shows as well (bell.css hides it below). */
-const COST_LINK = 96;
+const COST_LINK = 100;
 /** Above 640 px the side rail takes the left of the screen, and a bar with the board, cards and
- * every run links (Cadre.holo) needs this much beside its title: measured, Cadre.holo fits from 674. */
-const RAIL_LINKS_REST = 575;
+ * every run links (Cadre.holo) needs this much beside its title: measured, Cadre.holo fits from 682. */
+const RAIL_LINKS_REST = 583;
 /** Canvas text runs about 2% narrower than the drawn title; a little room on top. */
 const slack = (w: number) => w * 1.03 + 4;
 const STEP = 10;
@@ -63,7 +64,7 @@ export function newWorkFitFor(width: number, cost = true, links = false): string
   const t = slack(width);
   const narrow = Math.min(364, Math.max(300, up(t + NARROW_BAR_REST, FINE)));
   const phone = Math.min(484, Math.max(360, up(t + BAR_REST, FINE)));
-  const wide = Math.min(650, Math.max(480, up(t + BAR_REST + (cost ? COST_LINK : 0), STEP)));
+  const wide = Math.min(652, Math.max(480, up(t + BAR_REST + (cost ? COST_LINK : 0), FINE)));
   const rail = links ? Math.min(800, Math.max(650, up(t + RAIL_LINKS_REST, STEP))) : 650;
   return `nwfit-n${narrow} nwfit-p${phone} nwfit-w${wide} nwfit-r${rail}`;
 }
@@ -76,7 +77,7 @@ export function needRules(): string {
     rules.push(`@media ${media}{${plusOnly.split('}').filter(Boolean).map((r) => `header.${cls} ${r}}`).join('')}}`);
   for (let w = 300; w <= 364; w += FINE) add(`nwfit-n${w}`, `(max-width:${Math.min(w, 361) - 1}px)`);
   for (let w = 360; w <= 484; w += FINE) add(`nwfit-p${w}`, `(min-width:361px) and (max-width:${Math.min(w, 481) - 1}px)`);
-  for (let w = 480; w <= 650; w += STEP) add(`nwfit-w${w}`, `(min-width:481px) and (max-width:${Math.min(w, 641) - 1}px)`);
+  for (let w = 480; w <= 652; w += FINE) add(`nwfit-w${w}`, `(min-width:481px) and (max-width:${Math.min(w, 641) - 1}px)`);
   for (let w = 650; w <= 800; w += STEP) add(`nwfit-r${w}`, `(min-width:641px) and (max-width:${w - 1}px)`);
   return rules.join('\n');
 }

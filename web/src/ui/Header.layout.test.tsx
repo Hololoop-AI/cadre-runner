@@ -2,7 +2,7 @@
 // bug and bell TopBar adds and a phone's menu button), styled by the app's own stylesheets and the
 // width rules needRules makes, laid out by Chromium at every phone and tablet width. At each width
 // it checks two things against what the browser measures, not against the rule's own numbers:
-// - the words never show where they do not fit (the bar would overflow or run into the title);
+// - the words never show where they do not fit (the bar would overflow, or the title be cut short);
 // - they do show wherever they fit with room to spare (8 px), so a too-cautious rule fails too
 //   (driver, 16 Dec 2026: on a 390 px phone Cadre.holo showed only the +, though its words fit).
 // And the three buttons at the right end are evenly spaced (the bell once sat 2 px further out).
@@ -36,7 +36,7 @@ function page(groupName: string): string {
     </NotificationCenter>,
   );
   return `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">
-<style>${css}</style><style>${needRules()}</style></head>
+<style>${css}</style><style id="nwfit-rules">${needRules()}</style></head>
 <body class="home cadre"><div id="root"><div class="cmainwrap"><div class="wrap cdash">${bar}</div></div></div></body></html>`;
 }
 
@@ -47,17 +47,19 @@ const MEASURE = `(() => {
   const shown = label.getBoundingClientRect().width > 2;
   const parts = ['#newworkbtn', '.fbug', '.fbell'].map((s) => h.querySelector(s).getBoundingClientRect());
   const gaps = [Math.round(parts[1].left - parts[0].right), Math.round(parts[2].left - parts[1].right)];
-  const force = document.createElement('style');
-  force.textContent = '#newworkbtn .nwlabel{position:static!important;width:auto!important;height:auto!important;clip:auto!important;overflow:visible!important}#newworkbtn{width:auto!important;padding:revert-layer!important}';
-  document.head.appendChild(force);
+  // the words as they are drawn: the width rules off, nothing else changed
+  const rules = document.getElementById('nwfit-rules');
+  const text = rules.textContent;
+  rules.textContent = '';
   const kids = [...h.children].filter((e) => e.getClientRects().length).map((e) => e.getBoundingClientRect())
     .filter((r) => r.width > 0).sort((a, b) => a.left - b.left);
   let overlap = false;
   for (let i = 1; i < kids.length; i++) if (kids[i].left < kids[i - 1].right - 1) overlap = true;
+  // the whole title shows: nothing in it cut to an ellipsis
   const h1 = h.querySelector('h1');
-  const fits = h.scrollWidth <= h.clientWidth + 1 && !overlap && h1.scrollWidth <= h1.clientWidth + 1
-    && Math.max(...kids.map((r) => r.right)) <= innerWidth;
-  force.remove();
+  const cut = [h1, ...h1.querySelectorAll('*')].some((e) => e.scrollWidth > e.clientWidth + 1);
+  const fits = h.scrollWidth <= h.clientWidth + 1 && !overlap && !cut && Math.max(...kids.map((r) => r.right)) <= innerWidth;
+  rules.textContent = text;
   return { shown, fits, gaps };
 })()`;
 

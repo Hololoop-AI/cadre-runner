@@ -7,7 +7,7 @@ describe('where New work keeps its words', () => {
   const cls = (t: string, kind: string, links = false) =>
     Number(new RegExp(`nwfit-${kind}(\\d+)`).exec(newWorkFit(t, true, links))![1]);
   it('needs a wider screen for a longer title, in every layout of the bar', () => {
-    for (const kind of ['n', 'p', 'w']) expect(cls('Cadre.dev', kind)).toBeLessThan(cls('Cadre.a-long-name', kind));
+    for (const kind of ['n', 'p', 'w']) expect(cls('Cadre', kind)).toBeLessThan(cls('Cadre.a-long-name', kind));
     expect(cls('Cadre.holo', 'r', true)).toBeGreaterThan(650);
   });
   it('has a width rule for every class it can name', () => {
