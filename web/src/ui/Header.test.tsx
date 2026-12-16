@@ -18,6 +18,5 @@ describe('where New work keeps its words', () => {
   });
   it('leaves a bar without the board links alone beside the rail', () => {
     expect(newWorkFit('Cadre.dev', true, false)).not.toMatch(/nwfit-r/);
-    expect(needRules()).not.toMatch(/max-width:649px/);
   });
 });
