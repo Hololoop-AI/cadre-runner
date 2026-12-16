@@ -3,7 +3,7 @@
    shadow) so the two read as one family. `.fbug .x` outranks the fleet's `body.home button`. */
 :root{--bug:#d28a37}
 .fbug{position:relative;display:inline-flex;align-self:center;flex-shrink:0;margin-left:auto}
-.fbug + .fbell{margin-left:2px} /* with the header's 12 px gap: 14 px, as between a review page's bar buttons */
+.fbug + .fbell{margin-left:0} /* only the header's gap, so New work to bug and bug to bell are equal at every width */
 .fbug .fbug-button{display:grid;place-items:center;box-sizing:border-box;width:34px;height:34px;padding:0;margin:0;
  border:1px solid var(--border);border-radius:9px;background:transparent;color:var(--label);cursor:pointer;line-height:0}
 .fbug .fbug-button svg{display:block}
