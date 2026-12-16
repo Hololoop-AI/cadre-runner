@@ -1,20 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import { needRules, newWorkFit } from './Header';
 
-// New work's words or its + are decided from the title before anything is drawn
+// New work's words or its + are decided from the title before anything is drawn; whether that
+// decision matches the drawn bar is measured in a browser in Header.layout.test.tsx
 describe('where New work keeps its words', () => {
-  it('needs a wider screen for a longer title', () => {
-    const p = (t: string) => Number(/nwfit-p(\d+)/.exec(newWorkFit(t))![1]);
-    expect(p('Cadre.dev')).toBeLessThan(p('Cadre.personal'));
-    expect(p('Cadre')).toBe(350);
-    expect(p('Cadre.a-really-long-domain-name')).toBe(490);
+  const cls = (t: string, kind: string) =>
+    Number(new RegExp(`nwfit-${kind}(\\d+)`).exec(newWorkFit(t, true, true))![1]);
+  it('needs a wider screen for a longer title, in every layout of the bar', () => {
+    for (const kind of ['n', 'p', 'w', 'r']) expect(cls('Cadre', kind)).toBeLessThan(cls('Cadre.a-long-name', kind));
   });
   it('has a width rule for every class it can name', () => {
     const css = needRules();
-    for (let w = 330; w <= 490; w += 10) expect(css).toContain(`header.nwfit-p${w} #newworkbtn .nwlabel`);
-    for (let w = 490; w <= 650; w += 10) expect(css).toContain(`header.nwfit-w${w} #newworkbtn .nwlabel`);
-    expect(css).toContain('@media (max-width:379px){header.nwfit-p380');
-    expect(css).toContain('@media (max-width:480px){header.nwfit-p490');
-    expect(css).toContain('@media (min-width:481px) and (max-width:640px){header.nwfit-w650');
+    for (const title of ['Cadre', 'Cadre.dev', 'Cadre.holo', 'Cadre.a-really-long-domain-name'])
+      for (const [cost, links] of [[true, true], [true, false], [false, false]])
+        for (const c of newWorkFit(title, cost, links).split(' ')) expect(css).toContain(`header.${c} #newworkbtn .nwlabel`);
+  });
+  it('leaves a bar without the board links alone beside the rail', () => {
+    expect(newWorkFit('Cadre.dev', true, false)).not.toMatch(/nwfit-r/);
   });
 });
