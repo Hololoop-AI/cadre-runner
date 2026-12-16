@@ -18,7 +18,7 @@ const PLUS = (
  * drawn: an earlier version measured the bar after drawing it and the button flipped as the page
  * settled (rounds 63-70), and a rule by the name's letters was too blunt (round 71). The title's
  * text width is read once from its own font (the phone's own Georgia), and the screen widths it
- * fits from become width rules the browser applies at once (NEED_RULES). Nothing in the page is
+ * fits from become width rules the browser applies at once (needRules). Nothing in the page is
  * measured, so nothing can change after the first paint.
  */
 /** The title's font: fleet.css, body.home header h1. */
