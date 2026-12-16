@@ -22,14 +22,23 @@ const PLUS = (
  * measured, so nothing can change after the first paint.
  */
 /** The title's font: fleet.css, body.home header h1. */
-const TITLE_FONT = '600 20px Georgia, serif';
-/** The rest of a phone's bar, in px: menu, + New work with its words, bug, bell, gaps and edges. */
-const BAR_REST = 293;
+export const TITLE_FONT = '600 20px Georgia, serif';
+/** The rest of a phone's bar, in px: menu, + New work with its words, bug, bell, gaps and edges.
+ * Measured in Chromium on 16 Dec 2026 (Cadre.dev fits from 376 px, Cadre.holo from 384 px), plus
+ * 2 px: the old estimate of 293, rounded up to 10 px, hid the words on 390 px phones they fit on. */
+const BAR_REST = 285;
+/** At 360 px and below the bar's gaps are 6 px instead of 12 (bell.css): 30 px more room. */
+const NARROW_BAR_REST = 255;
 /** Between 481 and 640 px the 7-day cost link shows as well (bell.css hides it below). */
 const COST_LINK = 96;
+/** Above 640 px the side rail takes the left of the screen, and a bar with the board, cards and
+ * every run links (Cadre.holo) needs this much beside its title: measured, Cadre.holo fits from 674. */
+const RAIL_LINKS_REST = 575;
 /** Canvas text runs about 2% narrower than the drawn title; a little room on top. */
 const slack = (w: number) => w * 1.03 + 4;
 const STEP = 10;
+/** Phone widths change by the pixel: the phone rules go in 4 px steps, not 10. */
+const FINE = 4;
 
 let ctx: CanvasRenderingContext2D | null | undefined;
 /** The title's width in px, from its font; by letters where there is no canvas (tests). */
@@ -41,27 +50,34 @@ export function titleWidth(title: string): number {
   return ctx ? ctx.measureText(title).width : [...title].length * 10;
 }
 
-/** Classes naming the narrowest screen New work's words fit on, beside `title`; `cost`: the
- * 7-day cost link is in the bar (between 481 and 640 px it shows beside them). */
-export function newWorkFit(title: string, cost = true): string {
-  const up = (px: number) => Math.ceil(px / STEP) * STEP;
-  const phone = Math.min(490, Math.max(330, up(slack(titleWidth(title)) + BAR_REST)));
-  const wide = Math.min(650, Math.max(490, up(slack(titleWidth(title)) + BAR_REST + (cost ? COST_LINK : 0))));
-  return `nwfit-p${phone} nwfit-w${wide}`;
+/** Classes naming the narrowest screen New work's words fit on, beside `title`, in each of the
+ * bar's layouts: `n` at 360 px and below (narrower gaps), `p` up to 480, `w` up to 640 (`cost`: the
+ * 7-day cost link shows there too), `r` beside the side rail above 640 (`links`: the board, cards
+ * and every run links are in the bar; without them the words always fit there). */
+export function newWorkFit(title: string, cost = true, links = false): string {
+  return newWorkFitFor(titleWidth(title), cost, links);
+}
+/** newWorkFit, from the title's measured width in px (in TITLE_FONT). */
+export function newWorkFitFor(width: number, cost = true, links = false): string {
+  const up = (px: number, step: number) => Math.ceil(px / step) * step;
+  const t = slack(width);
+  const narrow = Math.min(364, Math.max(300, up(t + NARROW_BAR_REST, FINE)));
+  const phone = Math.min(484, Math.max(360, up(t + BAR_REST, FINE)));
+  const wide = Math.min(650, Math.max(480, up(t + BAR_REST + (cost ? COST_LINK : 0), STEP)));
+  const rail = links ? Math.min(800, Math.max(650, up(t + RAIL_LINKS_REST, STEP))) : 650;
+  return `nwfit-n${narrow} nwfit-p${phone} nwfit-w${wide} nwfit-r${rail}`;
 }
 
 /** The width rules for every class newWorkFit can name: below its width, only the +. */
 export function needRules(): string {
   const plusOnly = '#newworkbtn .nwlabel{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}#newworkbtn{width:34px;height:34px;padding:0}';
   const rules: string[] = [];
-  for (let w = 330; w <= 490; w += STEP) {
-    const sel = (inner: string) => inner.split('}').filter(Boolean).map((r) => `header.nwfit-p${w} ${r}}`).join('');
-    rules.push(`@media (max-width:${Math.min(w, 481) - 1}px){${sel(plusOnly)}}`);
-  }
-  for (let w = 490; w <= 650; w += STEP) {
-    const sel = (inner: string) => inner.split('}').filter(Boolean).map((r) => `header.nwfit-w${w} ${r}}`).join('');
-    rules.push(`@media (min-width:481px) and (max-width:${Math.min(w, 641) - 1}px){${sel(plusOnly)}}`);
-  }
+  const add = (cls: string, media: string) =>
+    rules.push(`@media ${media}{${plusOnly.split('}').filter(Boolean).map((r) => `header.${cls} ${r}}`).join('')}}`);
+  for (let w = 300; w <= 364; w += FINE) add(`nwfit-n${w}`, `(max-width:${Math.min(w, 361) - 1}px)`);
+  for (let w = 360; w <= 484; w += FINE) add(`nwfit-p${w}`, `(min-width:361px) and (max-width:${Math.min(w, 481) - 1}px)`);
+  for (let w = 480; w <= 650; w += STEP) add(`nwfit-w${w}`, `(min-width:481px) and (max-width:${Math.min(w, 641) - 1}px)`);
+  for (let w = 650; w <= 800; w += STEP) add(`nwfit-r${w}`, `(min-width:641px) and (max-width:${w - 1}px)`);
   return rules.join('\n');
 }
 
@@ -98,7 +114,7 @@ export function Header({ weekUsd, live, snapshot, onNewWork, switcher, menu, gro
 }) {
   const [text, title] = LIVE_TEXT[live];
   return (
-    <TopBar className={newWorkFit('Cadre' + (groupName ? '.' + groupName : ''), weekUsd != null)}>
+    <TopBar className={newWorkFit('Cadre' + (groupName ? '.' + groupName : ''), weekUsd != null, links)}>
       <h1>Cadre<span className="dot">.</span>{groupName && <span className="group">{groupName}</span>}</h1>{menu}{switcher}<span className="sp"></span>
       {weekUsd != null && <a href="/costs">{`${usd(weekUsd)} in 7 days`}</a>}
       {links && <><a href={boardHref}>{boardLabel}</a><a href="/cards">cards</a><a href="/runs">every run</a></>}
