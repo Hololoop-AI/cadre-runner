@@ -222,6 +222,47 @@ def test_chatting_with_the_agent_on_its_page_never_rings_elsewhere(tmp_path, mon
     assert n.payload(st, d)["notifications"] == []
 
 
+def chat_rewrote_the_page(tmp_path, monkeypatch, chat_running):
+    """Round 1 ended at 10:02; the driver chatted at 10:05 and the chat turn rewrote the page at 10:06."""
+    st = state(tmp_path, EVENTS + [ev("page.feedback_sent", "aaaa", "2026-11-17T10:05:00.000Z"),
+                                   ev("page.version", "aaaa", "2026-11-17T10:06:00.000Z")])
+    env(monkeypatch, st)
+    monkeypatch.setattr(n.time, "time", lambda: T("2026-11-17T10:21:00.000Z"))  # inside the 30 min a stray row lasts
+    d = runner(tmp_path)
+    if chat_running:
+        (d / "registry.json").write_text(json.dumps({"tasks": {"task-a": {"active_runs": {"r1": {"stage": "chat"}}}}}))
+    else:
+        with open(d / "history.jsonl", "a") as fh:
+            fh.write(json.dumps({"story": "task-a", "ended": conv.epoch("2026-11-17T10:06:00.200Z"), "ok": True,
+                                 "stage": "chat"}) + "\n")
+    return st, d
+
+
+@pytest.mark.parametrize("chat_running", [True, False], ids=["chat in flight", "chat ended"])
+def test_a_page_rewritten_from_its_chat_is_not_listed(tmp_path, monkeypatch, chat_running):
+    st, d = chat_rewrote_the_page(tmp_path, monkeypatch, chat_running)
+    assert n.payload(st, d)["notifications"] == []
+
+
+def test_a_round_that_ends_after_a_chat_is_still_your_turn(tmp_path, monkeypatch):
+    st, d = chat_rewrote_the_page(tmp_path, monkeypatch, chat_running=False)
+    with open(st / "events.jsonl", "a") as fh:
+        fh.write(json.dumps(ev("page.feedback_sent", "aaaa", "2026-11-17T10:10:00.000Z")) + "\n")
+        fh.write(json.dumps(ev("page.version", "aaaa", "2026-11-17T10:20:00.000Z")) + "\n")
+    with open(d / "history.jsonl", "a") as fh:
+        fh.write(json.dumps({"story": "task-a", "ended": conv.epoch("2026-11-17T10:20:00.300Z"), "ok": True,
+                             "stage": "task"}) + "\n")
+    [r] = n.payload(st, d)["notifications"]
+    assert (r["key"], r["label"], r["actionable"]) == ("aaaa", "Your turn", True)
+
+
+def test_a_page_written_well_after_its_chat_ended_is_work_again():
+    # the next round's first write, its run not yet in the registry: the earlier chat does not hide it
+    chats = {"task-a": T("2026-11-17T10:00:00.000Z")}
+    out = n.classify([row()], {"aaaa": "task-a"}, {}, {}, {}, now=NOW, chats=chats)
+    assert [(r["key"], r["label"], r["actionable"]) for r in out] == [("aaaa", "Working on it", False)]
+
+
 def test_an_agent_at_work_is_one_quiet_row_timed_from_when_it_started():
     # the placeholder at 10:00, rewrites since: one row, at the start, not counted or chimed
     assert tier(running=frozenset({"task-a"}), since={"aaaa": "2026-11-17T10:00:00.000Z"}) == [
@@ -332,6 +373,15 @@ def test_a_failure_is_read_from_the_newest_run_record_not_other_files_beside_it(
     logs.mkdir(parents=True)
     (logs / "20261117-100000-task.json").write_text(json.dumps({"timed_out": True}))
     (logs / "closing-annotations.json").write_text(json.dumps([{"note": "kept feedback, not a run"}]))
+    assert n.failure_label(tmp_path, "task-a") == "Run timed out"
+
+
+def test_a_failure_is_not_read_from_a_later_chat_turns_record(tmp_path):
+    # the round timed out; the chat turn that then answered the driver's message exited cleanly
+    logs = tmp_path / "logs" / "task-a"
+    logs.mkdir(parents=True)
+    (logs / "20261117-100000-task.json").write_text(json.dumps({"timed_out": True}))
+    (logs / "20261117-100500-chat.json").write_text(json.dumps({"timed_out": False, "lost": False, "returncode": 0}))
     assert n.failure_label(tmp_path, "task-a") == "Run timed out"
 
 

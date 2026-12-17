@@ -25,9 +25,9 @@ one of three tiers (the driver's call, 19 Nov 2026):
   and has not come back yet ("Working on it": its task has a turn in flight
   in the runner's registry), timed from your answer or its first write, so
   its rewrites while it works do not move it.
-- not listed: the page's chat (an agent's reply there, and the turn that
-  wrote it: you are on that page, talking, so a bell elsewhere is only
-  noise; the driver's call, 17 Dec 2026), rewrites mid-turn (folded into the working row), side pages an
+- not listed: the page's chat (an agent's reply there, the turn that wrote
+  it, and that turn's own writes to the page: you are on that page, talking,
+  so a bell elsewhere is only noise; the driver's call, 17 Dec 2026), rewrites mid-turn (folded into the working row), side pages an
   agent makes that no dialogue owns, an earlier round's page, and a page you
   answered that the agent has not touched since.
 """
@@ -186,19 +186,39 @@ def _newest_pages(runner_dir: Path | None) -> dict:
     return {str(m["key"]): task for task, m in recent_mod.pages_by_task(store).items() if m.get("key")}
 
 
-def _returned(turns: list[dict]) -> dict:
-    """{task: (epoch its newest turn ended, whether that turn succeeded)}; a chat
-    turn is not a turn coming back, and a line with a bad stamp is skipped."""
-    out: dict[str, tuple[float, bool]] = {}
+def _ends(turns: list[dict]):
+    """Each turn in the history log as (task, epoch it ended, the turn); a line
+    with a bad stamp is skipped."""
     for t in turns:
-        if not isinstance(t, dict) or t.get("stage") == CHAT_STAGE:
+        if not isinstance(t, dict):
             continue
         try:
             task, ended = str(t.get("story") or ""), float(t.get("ended") or 0)
         except (TypeError, ValueError, AttributeError):
             continue
-        if task and math.isfinite(ended) and 0 < ended < 1e11 and ended > out.get(task, (0.0, True))[0]:
+        if task and math.isfinite(ended) and 0 < ended < 1e11:
+            yield task, ended, t
+
+
+def _returned(turns: list[dict]) -> dict:
+    """{task: (epoch its newest turn ended, whether that turn succeeded)}; a chat
+    turn is not a turn coming back."""
+    out: dict[str, tuple[float, bool]] = {}
+    for task, ended, t in _ends(turns):
+        if t.get("stage") != CHAT_STAGE and ended > out.get(task, (0.0, True))[0]:
             out[task] = (ended, bool(t.get("ok")))  # as the runs screen reads it (recent._turn_row)
+    return out
+
+
+def _chats(turns: list[dict], runner_dir: Path | None) -> dict:
+    """{task: epoch its newest chat turn ended, or infinity while one is in flight}."""
+    out: dict[str, float] = {}
+    for task, ended, t in _ends(turns):
+        if t.get("stage") == CHAT_STAGE and ended > out.get(task, 0.0):
+            out[task] = ended
+    for task, runs in _active_runs(runner_dir).items():
+        if any(isinstance(r, dict) and r.get("stage") == CHAT_STAGE for r in runs):
+            out[task] = math.inf
     return out
 
 
@@ -220,10 +240,12 @@ _RUN_RECORD = re.compile(r"\d{8}-\d{6}-.+\.json")
 
 def failure_label(runner_dir: Path | None, task: str) -> str:
     """What happened to a task's newest turn, which failed: read off the record
-    the runner writes for each turn (logs/<task>/<run>.json, newest last)."""
+    the runner writes for each turn (logs/<task>/<run>.json, newest last). A
+    chat turn's record is passed over, as _returned passes over the turn."""
     try:
         # run records are named <yyyymmdd>-<hhmmss>-<stage>.json; the folder holds other files too
-        newest = max((f for f in (runner_dir / "logs" / task).glob("*.json") if _RUN_RECORD.fullmatch(f.name)),
+        newest = max((f for f in (runner_dir / "logs" / task).glob("*.json")
+                      if _RUN_RECORD.fullmatch(f.name) and not f.name.endswith(f"-{CHAT_STAGE}.json")),
                      key=lambda f: f.name)
         record = json.loads(newest.read_text(encoding="utf-8"))
     except (OSError, ValueError, TypeError):  # no log (or no runner dir): say only that it failed
@@ -233,25 +255,33 @@ def failure_label(runner_dir: Path | None, task: str) -> str:
     return RUN_TIMED_OUT if record.get("timed_out") else RUN_INTERRUPTED if record.get("lost") else RUN_FAILED
 
 
-def _running(runner_dir: Path | None) -> frozenset:
-    """Tasks with a turn in flight, from the runner's registry; a chat turn does not count."""
+def _active_runs(runner_dir: Path | None) -> dict:
+    """{task: its runs in flight}, from the runner's registry."""
     if runner_dir is None:
-        return frozenset()
+        return {}
     try:
         tasks = json.loads((runner_dir / "registry.json").read_text(encoding="utf-8")).get("tasks") or {}
+        return {k: list(rec["active_runs"].values()) for k, rec in tasks.items()
+                if isinstance(rec, dict) and isinstance(rec.get("active_runs"), dict)}
     except (OSError, ValueError, AttributeError):
-        return frozenset()
-    return frozenset(k for k, rec in tasks.items() if isinstance(rec, dict) and isinstance(rec.get("active_runs"), dict)
-                     and any(not isinstance(r, dict) or r.get("stage") != CHAT_STAGE for r in rec["active_runs"].values()))
+        return {}
+
+
+def _running(runner_dir: Path | None) -> frozenset:
+    """Tasks with a turn in flight; a chat turn does not count."""
+    return frozenset(k for k, runs in _active_runs(runner_dir).items()
+                     if any(not isinstance(r, dict) or r.get("stage") != CHAT_STAGE for r in runs))
 
 
 def classify(rows: list[dict], page_tasks: dict, returned: dict, answered: dict, since: dict,
              running: frozenset = frozenset(), now: float | None = None,
-             failure=lambda task: RUN_FAILED) -> list[dict]:
+             failure=lambda task: RUN_FAILED, chats: dict | None = None) -> list[dict]:
     """The listed rows, each with `actionable`, newest first; see the module's
     three tiers. `page_tasks` names each dialogue task's newest page;
-    `running`, the tasks with a turn in flight. Times are compared as epochs
-    and written back in the page server's format."""
+    `running`, the tasks with a turn in flight; `chats`, when each task's
+    newest chat turn ended (infinity while one is in flight). Times are
+    compared as epochs and written back in the page server's format."""
+    chats = chats or {}
     now = time.time() if now is None else now
     out: list[tuple[float, dict]] = []
     for row in rows:
@@ -271,6 +301,8 @@ def classify(rows: list[dict], page_tasks: dict, returned: dict, answered: dict,
         elif ended and ended >= at - RETURN_SLACK_S and last_answer < ended:
             when = max(at, ended)
             out.append((when, {**row, "actionable": True, "problem": not ok, "label": YOUR_TURN if ok else failure(task)}))
+        elif chats.get(task, 0.0) >= at - RETURN_SLACK_S:
+            continue  # written by a chat turn: not news
         elif last_answer >= at or now - at > STALE_WORKING_S:
             continue  # you answered and the agent has not written since; or a run that died unstamped
         else:  # written after its last turn ended, the run not yet in the registry
@@ -293,7 +325,8 @@ def payload(state_dir: Path, runner_dir: Path | None = None) -> dict:
     turns = costs_mod.read(runner_dir / "history.jsonl") if runner_dir is not None else []
     now = time.time()
     rows = classify(rows, _newest_pages(runner_dir), _returned(turns), _answered(events), _working_since(events),
-                    _running(runner_dir), now=now, failure=lambda task: failure_label(runner_dir, task))[:LIMIT]
+                    _running(runner_dir), now=now, failure=lambda task: failure_label(runner_dir, task),
+                    chats=_chats(turns, runner_dir))[:LIMIT]
     sessions = _sessions(state_dir)
     out = []
     for row in rows:
