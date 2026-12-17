@@ -7,6 +7,19 @@ import { hasKey, num, s } from './format';
 export const ROOT_HOLDERS = new Set(['root', 'home']);
 /** A side thread's session kind; pages opened before 9 Nov 2026 say "study". */
 export const THREAD_KINDS = new Set(['thread', 'study']);
+
+/**
+ * page_rank: how strongly a page stands for its task. The task's own page
+ * outranks a side thread filed under the same task; among equals the newest
+ * opened wins. `byPageRank` sorts the strongest first.
+ */
+export function pageRank(sf: Surface): [number, number] {
+  return [THREAD_KINDS.has(s(sf.kind)) ? 0 : 1, num(sf.opened)];
+}
+export function byPageRank(x: Surface, y: Surface): number {
+  const [a, b] = [pageRank(x), pageRank(y)];
+  return b[0] - a[0] || b[1] - a[1];
+}
 const SESSION_KEY = /^[0-9a-f]{16}$/;
 
 /** A surface's session key: the last part of its /session/<key> path. */

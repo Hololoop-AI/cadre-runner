@@ -40,6 +40,16 @@ LINK_TYPES = ("child-of", "supersedes", "derived-from")
 # A side thread's session kind (runnerlib/study_thread.py). Pages opened before
 # 9 Nov 2026 say "study", from when the only thread was a study thread.
 THREAD_KINDS = ("thread", "study")
+
+
+def page_rank(meta: dict) -> tuple:
+    """How strongly a page stands for its task, as a sort key: the task's own
+    page outranks a side thread filed under the same task (a thread opened
+    later must not take over its dialogue's title, link or bell); among equals
+    the newest opened wins. A thread stands in only for a task with no page."""
+    return (meta.get("kind") not in THREAD_KINDS, meta.get("opened") or 0)
+
+
 # A holder that only anchors the tree ("Home") is not a project.
 ROOT_HOLDERS = {"root", "home"}
 _SESSION_KEY = re.compile(r"^[0-9a-f]{16}$")
