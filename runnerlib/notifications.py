@@ -279,10 +279,10 @@ def payload(state_dir: Path, runner_dir: Path | None = None) -> dict:
     """GET /api/notifications: the listed rows with their page's title and
     address, and whether each needs the driver, and the server's own time
     (`now`), so a browser judges how old a row is on this clock, not its own.
-    A page the page server no longer knows is dropped. The event log is where the page server keeps it
-    (REVIEW_SURFACE_EVENTS, else beside state.json); `runner_dir` is Cadre's
-    data dir (its page store and history log); only the listed rows' titles
-    are read."""
+    A page the page server no longer knows is dropped. The event log is where
+    the page server keeps it (REVIEW_SURFACE_EVENTS, else beside state.json);
+    `runner_dir` is Cadre's data dir (its page store and history log); only
+    the listed rows' titles are read."""
     log = Path(os.environ.get("REVIEW_SURFACE_EVENTS") or state_dir / "events.jsonl")
     events = _recent_events(log)
     rows = summarize(events, thread_keys=_thread_keys())
