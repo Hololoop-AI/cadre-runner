@@ -9,7 +9,7 @@ export type {
   RunningCard, SessionStatus, Surface, TreeNode, ViewInfo, Nav, NavLink, CadreSettings, CadreAgent, Blackboard, BlackboardEvent, Deck, DeckCard, DeckTopic, StudySession, CadreRecord, CadreRecords,
   Notification, Notifications,
 } from './payload';
-export { bellStep, chimeId, isUnread, unreadNotifications } from './notifications';
+export { bellStep, CHIME_FRESH_MS, chimeId, isUnread, unreadNotifications } from './notifications';
 export { cadreCards, itemCadre, needsYou, type CadreCard } from './cadres';
 export { cmp, escapedCut, hasKey, homePath, num, own, pyFixed, relTime, s, taskLabel, treeHref, usd, viewHref } from './format';
 export { collapse, findPages, keyOf, statusOf, type Hit } from './conversations';

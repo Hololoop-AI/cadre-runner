@@ -557,4 +557,6 @@ export interface Notification {
 /** GET /api/notifications: review pages that moved, one row per page, newest first. */
 export interface Notifications {
   notifications: Notification[];
+  /** the server's time (ISO), the clock rows' `at` is on; absent from an older server */
+  now?: string;
 }

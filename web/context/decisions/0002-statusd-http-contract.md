@@ -253,6 +253,15 @@ needs to bother itself with notifications?" So:
   that ended earlier than a row already rung still rings once. On blue, 24 h
   to 18 Nov 2026: 50 bell rows before, about 37 chimes after; the driver's
   one-task try-out on teal went from 7 chimes to 2.
+- **A chime rings on time or not at all** (the driver's call, Dec 2026). A
+  row that could not ring within 2 minutes of its time (`CHIME_FRESH_MS`:
+  the browser had paused the sound, the tab was asleep) is remembered
+  without ringing; the badge still counts it. Its age is judged on the
+  server's clock, so the route also returns `now`; against an older server
+  that sends none, the browser's own clock is used. Until those 2 minutes
+  pass, a tab that cannot play leaves the chime to one that can. The sound
+  is woken on every gesture and every return to the tab, for the life of the
+  page (`src/ui/chime.ts`).
 - **The page you are on:** the bell's menu leaves out the page the frame
   shows (the page shows its own new version), but that page's news still
   chimes, so waiting on an agent in its own page rings when it answers.

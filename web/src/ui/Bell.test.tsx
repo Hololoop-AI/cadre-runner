@@ -11,6 +11,8 @@ const CHIMED = 'cadre:notifications-chimed';
 const older = { key: 'aaaa', type: 'page.version', label: 'New version', at: '2026-11-17T10:00:00.000Z', title: 'Shop list', url: '/session/aaaa', actionable: true, problem: false };
 const newer = { key: 'bbbb', type: 'page.agent_reply', label: 'Agent replied', at: '2026-11-17T10:05:00.000Z', title: 'Pantry plan', url: '/session/bbbb', actionable: true, problem: false };
 let rows = [newer, older];
+/** the server's time: a minute after the newest row, so it is still fresh enough to ring (CHIME_FRESH_MS) */
+const NOW = '2026-11-17T10:06:00.000Z';
 let calls: string[] = [];
 
 /** A fleet stream the test drives: `fire('change')` is the server saying something moved. */
@@ -35,7 +37,7 @@ beforeEach(() => {
   vi.stubGlobal('EventSource', FakeStream);
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     calls.push(url);
-    return new Response(JSON.stringify({ notifications: rows }), { headers: { 'Content-Type': 'application/json' } });
+    return new Response(JSON.stringify({ notifications: rows, now: NOW }), { headers: { 'Content-Type': 'application/json' } });
   }));
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });

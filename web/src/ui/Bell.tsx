@@ -16,7 +16,7 @@
 import { createContext, useCallback, useContext, useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react';
 import { bellStep, isoEpoch, isUnread, relTime, unreadNotifications, viewHref, type Notification } from '../model';
 import { useServer } from './server';
-import { playChime, unlockChimeOnGesture } from './chime';
+import { keepChimeAwake, playChime } from './chime';
 import { CHIMED_KEY, read, readChimed, SEEN_KEY, SOUND_KEY, underChimeLock, write } from './bellStore';
 import './bell.css';
 
@@ -75,10 +75,13 @@ export function NotificationCenter({ exclude = '', children }: { exclude?: strin
   }, [server, suffix, seenKey, chimedKey]); // eslint-disable-line react-hooks/exhaustive-deps -- readOnce reads only these
 
   async function readOnce(mine: { gone: boolean }) {
-    let list: Notification[];
+    let list: Notification[], now: number;
     try {
       // a read that hangs must not hold the bell: give up and let the next change ask again
-      list = (await server.fetchNotifications(AbortSignal.timeout(READ_TIMEOUT_MS))).notifications || [];
+      const got = await server.fetchNotifications(AbortSignal.timeout(READ_TIMEOUT_MS));
+      list = got.notifications || [];
+      // rows are timed on the server's clock: judge their age on it too (an older server sends none)
+      now = Date.parse(got.now ?? '') || Date.now();
     } catch {
       return; // no backend, or another machine refusing: no bell news
     }
@@ -86,7 +89,7 @@ export function NotificationCenter({ exclude = '', children }: { exclude?: strin
     await underChimeLock(suffix, () => {
       const prevSeen = read(seenKey);
       const prevChimed = readChimed(chimedKey);
-      const step = bellStep(list, prevChimed, prevSeen);
+      const step = bellStep(list, prevChimed, prevSeen, now);
       if (step.seenAt !== prevSeen) write(seenKey, step.seenAt);
       if (!step.ring) {
         if (step.chimed !== prevChimed) write(chimedKey, JSON.stringify(step.chimed));
@@ -99,7 +102,7 @@ export function NotificationCenter({ exclude = '', children }: { exclude?: strin
     setRows(list);
   }
 
-  useEffect(() => unlockChimeOnGesture(), []);
+  useEffect(() => keepChimeAwake(), []);
   useEffect(() => {
     void refresh();
     const stop = server.subscribe(() => void refresh());

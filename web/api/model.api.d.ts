@@ -529,25 +529,35 @@ export interface Notification {
 /** GET /api/notifications: review pages that moved, one row per page, newest first. */
 export interface Notifications {
     notifications: Notification[];
+    /** the server's time (ISO), the clock rows' `at` is on; absent from an older server */
+    now?: string;
 }
 // --- from notifications.ts
 /**
- * What one fetch of `rows` (newest first) does to the browser's read state.
+ * What one fetch of `rows` (newest first) does to the browser's read state, at `now` (epoch ms).
  * A browser that never looked or never chimed takes everything already
  * listed as history: no count, no chime. Otherwise it rings for a row that
  * needs the reader (`actionable`; the rest are listed quietly), is unseen,
  * and was not chimed for before; `ring` says which chime, the problem one
- * when a new row is a failed run. Rows are remembered by page and time, not
+ * when a new row is a failed run. A new row older than CHIME_FRESH_MS is
+ * remembered without ringing. Rows are remembered by page and time, not
  * by one newest time, because a turn's "Your turn" is timed when the turn
  * ended, which can be earlier than a row already chimed for. The caller
  * records `chimed` only once a chime played (or the reader muted it), so a
  * tab that cannot play sound leaves the chime to one that can.
  */
-export declare function bellStep(rows: Notification[], chimed: string[] | null, seenAt: string | null): {
+export declare function bellStep(rows: Notification[], chimed: string[] | null, seenAt: string | null, now: number): {
     seenAt: string;
     chimed: string[];
     ring: false | 'ready' | 'problem';
 };
+/**
+ * How long after its time a row may still ring, on the server's clock. A
+ * chime that could not play then (the sound was paused, the tab asleep) is
+ * dropped rather than played at some later, unrelated moment; the badge
+ * still counts the row.
+ */
+export declare const CHIME_FRESH_MS: number;
 /** How a row is remembered as chimed for: its page and the time it says. */
 export declare function chimeId(row: Notification): string;
 /** Is this row newer than the newest time the reader has seen ('' or null = none seen)? */

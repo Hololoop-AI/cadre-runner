@@ -10,7 +10,7 @@ depends on nothing. Each module is reached only through its `index.ts`
 (checked by `scripts/check_boundaries.mjs`). Design gate: `python3 scripts/design-check`.
 
 ## model
-- **Owns:** statusd.py's home-page logic in TypeScript: folding rounds (`collapse`), items, states, the Idle limit, the item graph, find, the view (`layout`), the groups sidebar's filing (`groups.ts`, React only), the kanban board's move rule (`kanban.ts`, React only: runnerlib/kanban.py's), the New work lookups, the bell's read and chime rule (`notifications.ts`: `bellStep`, `isUnread`, `unreadNotifications`, `chimeId`). Pure: no React, no network, no DOM.
+- **Owns:** statusd.py's home-page logic in TypeScript: folding rounds (`collapse`), items, states, the Idle limit, the item graph, find, the view (`layout`), the groups sidebar's filing (`groups.ts`, React only), the kanban board's move rule (`kanban.ts`, React only: runnerlib/kanban.py's), the New work lookups, the bell's read and chime rule (`notifications.ts`: `bellStep`, `isUnread`, `unreadNotifications`, `chimeId`, `CHIME_FRESH_MS`). Pure: no React, no network, no DOM.
 - **Entry:** `src/model/index.ts` (only public import path)
 - **Public API:** snapshot at `api/model.api.d.ts`
 - **May depend on:** nothing · **Must not depend on:** `api`, `ui`, any package
