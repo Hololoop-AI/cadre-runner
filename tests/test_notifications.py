@@ -31,15 +31,16 @@ EVENTS = [
     ev("page.version", "aaaa", "2026-11-17T10:02:00.000Z"),
     ev("page.opened", "bbbb", "2026-11-17T10:03:00.000Z", new=False),   # a reopen: not news
     ev("page.feedback_sent", "bbbb", "2026-11-17T10:04:00.000Z"),       # not a bell event
-    ev("page.agent_reply", "thrd", "2026-11-17T10:05:00.000Z"),         # a thread: the footer counts it
-    ev("page.agent_reply", "cccc", "2026-11-17T10:06:00.000Z"),
+    ev("page.version", "thrd", "2026-11-17T10:05:00.000Z"),             # a thread: the footer counts it
+    ev("page.version", "cccc", "2026-11-17T10:06:00.000Z"),
+    ev("page.agent_reply", "aaaa", "2026-11-17T10:07:00.000Z"),         # a reply in aaaa's chat: not news
 ]
 
 
 def test_one_row_per_page_its_latest_event_newest_first():
     rows = n.summarize(EVENTS, thread_keys=frozenset({"thrd"}))
     assert [(r["key"], r["type"], r["at"]) for r in rows] == [
-        ("cccc", "page.agent_reply", "2026-11-17T10:06:00.000Z"),
+        ("cccc", "page.version", "2026-11-17T10:06:00.000Z"),
         ("aaaa", "page.version", "2026-11-17T10:02:00.000Z"),
     ]
 
@@ -196,8 +197,29 @@ def test_a_turn_that_failed_still_needs_you_and_is_marked_a_problem():
     assert r["problem"] is False
 
 
-def test_an_agent_reply_is_always_for_you():
-    assert tier([row(kind="page.agent_reply", label="Agent replied")], tasks={}) == [("aaaa", "Agent replied", True, AT)]
+def test_a_chat_turn_is_not_a_turn_coming_back():
+    turns = [{"story": "task-a", "ended": 100.0, "ok": True},
+             {"story": "task-a", "ended": 200.0, "ok": False, "stage": "chat"}]
+    assert n._returned(turns) == {"task-a": (100.0, True)}
+
+
+def test_a_chat_in_flight_is_not_work_in_flight(tmp_path):
+    (tmp_path / "registry.json").write_text(json.dumps({"tasks": {
+        "task-a": {"active_runs": {"r1": {"stage": "chat"}}},
+        "task-b": {"active_runs": {"r1": {"stage": "chat"}, "r2": {"stage": "task"}}},
+        "task-c": {"active_runs": {}}}}))
+    assert n._running(tmp_path) == frozenset({"task-b"})
+
+
+def test_chatting_with_the_agent_on_its_page_never_rings_elsewhere(tmp_path, monkeypatch):
+    # the driver answered round 1 in the page's chat; the chat turn ended and the agent replied there
+    st = state(tmp_path, EVENTS + [ev("page.feedback_sent", "aaaa", "2026-11-17T10:05:00.000Z"),
+                                               ev("page.agent_reply", "aaaa", "2026-11-17T10:08:00.000Z")])
+    env(monkeypatch, st)
+    d = runner(tmp_path)
+    with open(d / "history.jsonl", "a") as fh:
+        fh.write(json.dumps({"story": "task-a", "ended": conv.epoch("2026-11-17T10:05:59.000Z"), "ok": True, "stage": "chat"}) + "\n")
+    assert n.payload(st, d)["notifications"] == []
 
 
 def test_an_agent_at_work_is_one_quiet_row_timed_from_when_it_started():
@@ -261,7 +283,7 @@ def test_an_earlier_rounds_page_of_the_same_task_is_not_listed(tmp_path, monkeyp
 
 
 def test_a_page_beyond_the_newest_thirty_still_becomes_your_turn():
-    rows = [row(f"p{i:02}", at=f"2026-11-17T11:{i:02}:00.000Z", kind="page.agent_reply") for i in range(40)]
+    rows = [row(f"p{i:02}", at=f"2026-11-17T11:{i:02}:00.000Z", kind="page.opened") for i in range(40)]
     old = row("old", at="2026-11-17T09:00:00.000Z")
     marked = n.classify(rows + [old], {"old": "task-o"}, {"task-o": (T("2026-11-17T12:00:00.000Z"), True)}, {}, {},
                         now=T("2026-11-17T12:00:00.000Z"))[:n.LIMIT]

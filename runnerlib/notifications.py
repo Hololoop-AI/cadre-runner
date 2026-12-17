@@ -20,13 +20,14 @@ one of three tiers (the driver's call, 19 Nov 2026):
 - needs you (`actionable`, counted, chimes): its task's newest turn came back
   and you have not answered since ("Your turn"; when the turn failed, what
   happened to it: "Run timed out", "Run interrupted" or "Run failed", which
-  is `problem`, with its own icon and chime); or an agent
-  replied in a page's chat ("Agent replied").
+  is `problem`, with its own icon and chime).
 - working (listed quietly, never counted or chimed): the agent has the work
   and has not come back yet ("Working on it": its task has a turn in flight
   in the runner's registry), timed from your answer or its first write, so
   its rewrites while it works do not move it.
-- not listed: rewrites mid-turn (folded into the working row), side pages an
+- not listed: the page's chat (an agent's reply there, and the turn that
+  wrote it: you are on that page, talking, so a bell elsewhere is only
+  noise; the driver's call, 17 Dec 2026), rewrites mid-turn (folded into the working row), side pages an
   agent makes that no dialogue owns, an earlier round's page, and a page you
   answered that the agent has not touched since.
 """
@@ -44,8 +45,10 @@ from runnerlib import costs as costs_mod
 from runnerlib import recent as recent_mod
 
 # the page server's events that can be news; what each row is called is decided in classify
-NEWS_TYPES = frozenset({"page.version", "page.agent_reply", "page.opened"})
-AGENT_REPLIED = "Agent replied"
+# a reply in a page's chat (`page.agent_reply`) is not news: see the module's tiers
+NEWS_TYPES = frozenset({"page.version", "page.opened"})
+# the runner's stage for a turn that answers a page's chat (history and registry records)
+CHAT_STAGE = "chat"
 YOUR_TURN = "Your turn"
 # what a failed turn's own log says happened to it (runnerlib/runs.py outcome)
 RUN_TIMED_OUT = "Run timed out"   # stopped at its deadline
@@ -184,9 +187,12 @@ def _newest_pages(runner_dir: Path | None) -> dict:
 
 
 def _returned(turns: list[dict]) -> dict:
-    """{task: (epoch its newest turn ended, whether that turn succeeded)}; a line with a bad stamp is skipped."""
+    """{task: (epoch its newest turn ended, whether that turn succeeded)}; a chat
+    turn is not a turn coming back, and a line with a bad stamp is skipped."""
     out: dict[str, tuple[float, bool]] = {}
     for t in turns:
+        if not isinstance(t, dict) or t.get("stage") == CHAT_STAGE:
+            continue
         try:
             task, ended = str(t.get("story") or ""), float(t.get("ended") or 0)
         except (TypeError, ValueError, AttributeError):
@@ -228,14 +234,15 @@ def failure_label(runner_dir: Path | None, task: str) -> str:
 
 
 def _running(runner_dir: Path | None) -> frozenset:
-    """Tasks with a turn in flight, from the runner's registry."""
+    """Tasks with a turn in flight, from the runner's registry; a chat turn does not count."""
     if runner_dir is None:
         return frozenset()
     try:
         tasks = json.loads((runner_dir / "registry.json").read_text(encoding="utf-8")).get("tasks") or {}
     except (OSError, ValueError, AttributeError):
         return frozenset()
-    return frozenset(k for k, rec in tasks.items() if isinstance(rec, dict) and rec.get("active_runs"))
+    return frozenset(k for k, rec in tasks.items() if isinstance(rec, dict) and isinstance(rec.get("active_runs"), dict)
+                     and any(not isinstance(r, dict) or r.get("stage") != CHAT_STAGE for r in rec["active_runs"].values()))
 
 
 def classify(rows: list[dict], page_tasks: dict, returned: dict, answered: dict, since: dict,
@@ -251,9 +258,6 @@ def classify(rows: list[dict], page_tasks: dict, returned: dict, answered: dict,
         at = conv_mod.epoch(row["at"])
         if not at:
             continue  # a time that does not parse cannot be placed
-        if row["type"] == "page.agent_reply":
-            out.append((at, {**row, "actionable": True, "problem": False, "label": AGENT_REPLIED}))
-            continue
         task = page_tasks.get(row["key"])
         if task is None:
             continue  # a side page, or an earlier round's page
