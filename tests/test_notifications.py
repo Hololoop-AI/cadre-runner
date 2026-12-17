@@ -222,9 +222,10 @@ def test_chatting_with_the_agent_on_its_page_never_rings_elsewhere(tmp_path, mon
     assert n.payload(st, d)["notifications"] == []
 
 
-def chat_rewrote_the_page(tmp_path, monkeypatch, chat_running):
-    """Round 1 ended at 10:02; the driver chatted at 10:05 and the chat turn rewrote the page at 10:06."""
-    st = state(tmp_path, EVENTS + [ev("page.feedback_sent", "aaaa", "2026-11-17T10:05:00.000Z"),
+def chat_rewrote_the_page(tmp_path, monkeypatch, chat_running, on_the_page=True):
+    """Round 1 ended at 10:02; the driver chatted at 10:05 (on the page, or in a thread
+    of it, which is not an answer to the page) and the chat turn rewrote the page at 10:06."""
+    st = state(tmp_path, EVENTS + [ev("page.feedback_sent", "aaaa" if on_the_page else "thrd", "2026-11-17T10:05:00.000Z"),
                                    ev("page.version", "aaaa", "2026-11-17T10:06:00.000Z")])
     env(monkeypatch, st)
     monkeypatch.setattr(n.time, "time", lambda: T("2026-11-17T10:21:00.000Z"))  # inside the 30 min a stray row lasts
@@ -242,6 +243,14 @@ def chat_rewrote_the_page(tmp_path, monkeypatch, chat_running):
 def test_a_page_rewritten_from_its_chat_is_not_listed(tmp_path, monkeypatch, chat_running):
     st, d = chat_rewrote_the_page(tmp_path, monkeypatch, chat_running)
     assert n.payload(st, d)["notifications"] == []
+
+
+@pytest.mark.parametrize("chat_running", [True, False], ids=["chat in flight", "chat ended"])
+def test_a_thread_chat_that_rewrites_the_page_leaves_its_unanswered_round_your_turn(tmp_path, monkeypatch, chat_running):
+    st, d = chat_rewrote_the_page(tmp_path, monkeypatch, chat_running, on_the_page=False)
+    [r] = n.payload(st, d)["notifications"]
+    # still the round's row, at the time the round came back, so it does not ring again
+    assert (r["key"], r["label"], r["actionable"], r["at"]) == ("aaaa", "Your turn", True, "2026-11-17T10:02:00.500Z")
 
 
 def test_a_round_that_ends_after_a_chat_is_still_your_turn(tmp_path, monkeypatch):

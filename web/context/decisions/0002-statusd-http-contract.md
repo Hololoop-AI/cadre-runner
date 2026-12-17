@@ -266,8 +266,10 @@ needs to bother itself with notifications?" So:
   other pages, it just creates noise and teaches the user to ignore Cadre
   notifications"). An agent's reply in a page's chat (`page.agent_reply`)
   is not a bell event, and the runner's chat turn (stage `chat`) is neither
-  a turn coming back nor work in flight. Until 17 Dec a reply was a *needs
-  you* row, "Agent replied".
+  a turn coming back nor work in flight. A chat turn's own writes to its
+  page are not listed either, unless the page still has a returned round you
+  have not answered, which keeps its row at the time that round ended. Until
+  17 Dec a reply was a *needs you* row, "Agent replied".
 - **The page you are on:** the bell's menu leaves out the page the frame
   shows (the page shows its own new version), but that page's news still
   chimes, so waiting on an agent in its own page rings when it answers.

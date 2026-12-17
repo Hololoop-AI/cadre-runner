@@ -27,7 +27,8 @@ one of three tiers (the driver's call, 19 Nov 2026):
   its rewrites while it works do not move it.
 - not listed: the page's chat (an agent's reply there, the turn that wrote
   it, and that turn's own writes to the page: you are on that page, talking,
-  so a bell elsewhere is only noise; the driver's call, 17 Dec 2026), rewrites mid-turn (folded into the working row), side pages an
+  so a bell elsewhere is only noise; the driver's call, 17 Dec 2026; a round
+  that came back and still waits for you keeps its row, at its own time), rewrites mid-turn (folded into the working row), side pages an
   agent makes that no dialogue owns, an earlier round's page, and a page you
   answered that the agent has not touched since.
 """
@@ -294,14 +295,16 @@ def classify(rows: list[dict], page_tasks: dict, returned: dict, answered: dict,
         ended, ok = returned.get(task, (0.0, True))
         last_answer = answered.get(row["key"], 0.0)
         first_write = conv_mod.epoch(since.get(row["key"], "")) or at
+        by_chat = chats.get(task, 0.0) >= at - RETURN_SLACK_S
         if task in running:
             # at work: from your answer if it has not written since, else from its first write since
             started = last_answer if last_answer >= at else first_write
             out.append((started, {**row, "actionable": False, "problem": False, "label": WORKING}))
-        elif ended and ended >= at - RETURN_SLACK_S and last_answer < ended:
-            when = max(at, ended)
+        elif ended and last_answer < ended and (ended >= at - RETURN_SLACK_S or by_chat):
+            # a chat turn's later write does not move a round that still waits for you
+            when = max(at, ended) if ended >= at - RETURN_SLACK_S else ended
             out.append((when, {**row, "actionable": True, "problem": not ok, "label": YOUR_TURN if ok else failure(task)}))
-        elif chats.get(task, 0.0) >= at - RETURN_SLACK_S:
+        elif by_chat:
             continue  # written by a chat turn: not news
         elif last_answer >= at or now - at > STALE_WORKING_S:
             continue  # you answered and the agent has not written since; or a run that died unstamped
