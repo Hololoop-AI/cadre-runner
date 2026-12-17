@@ -5,6 +5,7 @@ frame, where the center runs.
 Run directly: python3 -m pytest -q tests/test_notifications.py"""
 
 import json
+import re
 import sys
 import threading
 import urllib.error
@@ -84,7 +85,9 @@ def runner(tmp_path, ended="2026-11-17T10:02:00.500Z", ok=True, running=False):
 
 def test_payload_names_each_page_and_drops_unknown_ones(tmp_path, monkeypatch):
     env(monkeypatch, tmp_path)
-    assert n.payload(state(tmp_path), runner(tmp_path)) == {"notifications": [
+    got = n.payload(state(tmp_path), runner(tmp_path))
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z", got.pop("now"))  # the server's clock, as rows are written
+    assert got == {"notifications": [
         {"key": "aaaa", "type": "page.version", "label": "Your turn", "at": "2026-11-17T10:02:00.500Z",
          "actionable": True, "problem": False, "title": "Pantry plan", "url": "/session/aaaa"}]}
 
@@ -93,7 +96,7 @@ def test_the_event_log_is_read_where_the_page_server_keeps_it(tmp_path, monkeypa
     env(monkeypatch, state(tmp_path))
     moved = tmp_path / "elsewhere.jsonl"
     (tmp_path / "events.jsonl").rename(moved)
-    assert n.payload(tmp_path, runner(tmp_path)) == {"notifications": []}
+    assert n.payload(tmp_path, runner(tmp_path))["notifications"] == []
     monkeypatch.setenv("REVIEW_SURFACE_EVENTS", str(moved))
     assert [r["key"] for r in n.payload(tmp_path, runner(tmp_path))["notifications"]] == ["aaaa"]
 

@@ -1,17 +1,18 @@
 // The bell's sound: two soft sine notes made with Web Audio, so there is no
 // sound file to ship. Browsers let a page play sound only after the reader
-// has touched it once (autoplay policy), so the context is made, or resumed,
-// on the first click or key press; before that a chime is silently skipped.
-// On a review page every click lands in the framed page, never in this
-// document, but the browser counts it for this window too
-// (navigator.userActivation, propagated to the frame's ancestors): so the
-// context is also made when focus moves into the page after a click, and,
-// failing that, when a chime is due.
+// has touched it (autoplay policy), and pause it again on their own (a phone's
+// screen going off, a tab in the background, a laptop asleep). So one step,
+// `wake`, makes or resumes the sound whenever the reader has touched the page
+// and it is not running; the listeners below run it for the life of the page,
+// and a chime that is due runs it too. A chime due while the sound is not
+// running is skipped.
 
 let ctx: AudioContext | null = null;
+/** A click or key press seen here: for a browser without navigator.userActivation. */
+let gestured = false;
 
 function context(): AudioContext | null {
-  if (ctx) return ctx;
+  if (ctx && ctx.state !== 'closed') return ctx;
   const Make = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   if (!Make) return null;
   try {
@@ -22,31 +23,38 @@ function context(): AudioContext | null {
   return ctx;
 }
 
-/** Whether the reader has ever clicked or typed in this window, or in a page framed in it. */
+/**
+ * Whether the reader has ever clicked or typed in this window, or in a page
+ * framed in it: every click on a review page lands in the frame, but the
+ * browser counts it for this window too.
+ */
 function touched(): boolean {
-  return navigator.userActivation?.hasBeenActive === true;
+  return navigator.userActivation ? navigator.userActivation.hasBeenActive : gestured;
 }
 
-/** Make the audio context on the reader's first gesture. Returns the stop function. */
-export function unlockChimeOnGesture(doc: Document = document, win: Window = window): () => void {
-  // listen until the sound actually runs: a browser that wants a click in this very window
-  // (rather than one in the framed page) keeps the context suspended until then
-  const unlock = () => {
-    const c = context();
-    if (!c) return stop();
-    void c.resume().then(() => { if (c.state === 'running') stop(); }).catch(() => {});
-  };
-  // a click in the framed review page takes focus out of this window: by then it counts as touched
-  const intoFrame = () => { if (touched()) unlock(); };
-  const stop = () => {
-    doc.removeEventListener('pointerdown', unlock, true);
-    doc.removeEventListener('keydown', unlock, true);
-    win.removeEventListener('blur', intoFrame);
-  };
-  doc.addEventListener('pointerdown', unlock, true);
-  doc.addEventListener('keydown', unlock, true);
-  win.addEventListener('blur', intoFrame);
-  return stop;
+/** Make the sound, or resume it, once the reader has touched the page. */
+function wake() {
+  if (!touched()) return;
+  const c = context();
+  if (c && c.state !== 'running') void c.resume().catch(() => {});
+}
+
+function gesture() {
+  gestured = true;
+  wake();
+}
+
+/** Wake the sound on every gesture and every return to the page, for its whole life. Returns the stop function. */
+export function keepChimeAwake(doc: Document = document, win: Window = window): () => void {
+  const listeners: [EventTarget, string, () => void][] = [
+    [doc, 'pointerdown', gesture],
+    [doc, 'click', gesture], // a phone's tap counts as a gesture only once it ends
+    [doc, 'keydown', gesture],
+    [win, 'blur', wake], // a click in the framed review page takes focus out of this window
+    [doc, 'visibilitychange', wake], // the tab is shown again
+  ];
+  for (const [target, type, fn] of listeners) target.addEventListener(type, fn, true);
+  return () => { for (const [target, type, fn] of listeners) target.removeEventListener(type, fn, true); };
 }
 
 /**
@@ -76,14 +84,9 @@ const CHIMES: Record<'ready' | 'problem', Note[]> = {
 
 /** Play a chime, quiet. False when this tab cannot play sound yet. */
 export function playChime(kind: 'ready' | 'problem' = 'ready', volume = 0.08): boolean {
-  // only once the reader has touched this window or its page: never start audio on our own
-  const c = ctx ?? (touched() ? context() : null);
-  if (!c) return false;
-  if (c.state !== 'running') {
-    // not this chime, but the next one: the browser may still accept the earlier click
-    if (touched()) void c.resume().catch(() => {});
-    return false;
-  }
+  wake(); // never starts audio before the reader touched the page
+  const c = ctx;
+  if (!c || c.state !== 'running') return false;
   const t0 = c.currentTime;
   CHIMES[kind].forEach((note) => playNote(c, note, t0, volume));
   return true;

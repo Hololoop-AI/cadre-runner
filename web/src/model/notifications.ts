@@ -26,18 +26,27 @@ export function chimeId(row: Notification): string {
 const CHIMED_KEPT = 100;
 
 /**
- * What one fetch of `rows` (newest first) does to the browser's read state.
+ * How long after its time a row may still ring, on the server's clock. A
+ * chime that could not play then (the sound was paused, the tab asleep) is
+ * dropped rather than played at some later, unrelated moment; the badge
+ * still counts the row.
+ */
+export const CHIME_FRESH_MS = 2 * 60 * 1000;
+
+/**
+ * What one fetch of `rows` (newest first) does to the browser's read state, at `now` (epoch ms).
  * A browser that never looked or never chimed takes everything already
  * listed as history: no count, no chime. Otherwise it rings for a row that
  * needs the reader (`actionable`; the rest are listed quietly), is unseen,
  * and was not chimed for before; `ring` says which chime, the problem one
- * when a new row is a failed run. Rows are remembered by page and time, not
+ * when a new row is a failed run. A new row older than CHIME_FRESH_MS is
+ * remembered without ringing. Rows are remembered by page and time, not
  * by one newest time, because a turn's "Your turn" is timed when the turn
  * ended, which can be earlier than a row already chimed for. The caller
  * records `chimed` only once a chime played (or the reader muted it), so a
  * tab that cannot play sound leaves the chime to one that can.
  */
-export function bellStep(rows: Notification[], chimed: string[] | null, seenAt: string | null):
+export function bellStep(rows: Notification[], chimed: string[] | null, seenAt: string | null, now: number):
   { seenAt: string; chimed: string[]; ring: false | 'ready' | 'problem' } {
   const loud = rows.filter((row) => row.actionable);
   const ids = loud.map(chimeId);
@@ -45,7 +54,8 @@ export function bellStep(rows: Notification[], chimed: string[] | null, seenAt: 
     return { seenAt: seenAt ?? (rows[0]?.at || EPOCH), chimed: [...new Set([...(chimed ?? []), ...ids])].slice(-CHIMED_KEPT), ring: false };
   }
   const fresh = loud.filter((row) => isUnread(row, seenAt) && !chimed.includes(chimeId(row)));
+  const due = fresh.filter((row) => now - Date.parse(row.at) <= CHIME_FRESH_MS);
   // one chime per fetch: the problem chime when any new row is a failed run
-  const ring = !fresh.length ? false : fresh.some((row) => row.problem) ? 'problem' : 'ready';
+  const ring = !due.length ? false : due.some((row) => row.problem) ? 'problem' : 'ready';
   return { seenAt, chimed: fresh.length ? [...chimed, ...fresh.map(chimeId)].slice(-CHIMED_KEPT) : chimed, ring };
 }

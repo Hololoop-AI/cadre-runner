@@ -3132,7 +3132,8 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "notifications"
+          "notifications",
+          "now"
         ],
         "properties": {
           "notifications": {
@@ -3140,6 +3141,9 @@
             "items": {
               "$ref": "#/components/schemas/Notification"
             }
+          },
+          "now": {
+            "type": "string"
           }
         }
       },

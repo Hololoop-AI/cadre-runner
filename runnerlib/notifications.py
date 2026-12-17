@@ -277,8 +277,9 @@ def classify(rows: list[dict], page_tasks: dict, returned: dict, answered: dict,
 
 def payload(state_dir: Path, runner_dir: Path | None = None) -> dict:
     """GET /api/notifications: the listed rows with their page's title and
-    address, and whether each needs the driver. A page the page server no
-    longer knows is dropped. The event log is where the page server keeps it
+    address, and whether each needs the driver, and the server's own time
+    (`now`), so a browser judges how old a row is on this clock, not its own.
+    A page the page server no longer knows is dropped. The event log is where the page server keeps it
     (REVIEW_SURFACE_EVENTS, else beside state.json); `runner_dir` is Cadre's
     data dir (its page store and history log); only the listed rows' titles
     are read."""
@@ -286,8 +287,9 @@ def payload(state_dir: Path, runner_dir: Path | None = None) -> dict:
     events = _recent_events(log)
     rows = summarize(events, thread_keys=_thread_keys())
     turns = costs_mod.read(runner_dir / "history.jsonl") if runner_dir is not None else []
+    now = time.time()
     rows = classify(rows, _newest_pages(runner_dir), _returned(turns), _answered(events), _working_since(events),
-                    _running(runner_dir), failure=lambda task: failure_label(runner_dir, task))[:LIMIT]
+                    _running(runner_dir), now=now, failure=lambda task: failure_label(runner_dir, task))[:LIMIT]
     sessions = _sessions(state_dir)
     out = []
     for row in rows:
@@ -296,4 +298,4 @@ def payload(state_dir: Path, runner_dir: Path | None = None) -> dict:
             continue
         out.append({**row, "title": conv_mod.page_title(str(known.get("file") or "")),
                     "url": f"/session/{row['key']}"})
-    return {"notifications": out}
+    return {"notifications": out, "now": _iso(now)}
