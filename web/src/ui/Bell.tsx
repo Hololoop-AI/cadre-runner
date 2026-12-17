@@ -1,6 +1,6 @@
 // The notifications on every fleet screen: what needs you on review pages (a
-// turn that came back, a run that failed, an agent's reply), and quietly what
-// agents are working on, read from Cadre's notification center
+// turn that came back, a run that failed), and quietly what agents are
+// working on, read from Cadre's notification center
 // (GET /api/notifications, runnerlib/notifications.py), with a soft chime when
 // something new needs you.
 //

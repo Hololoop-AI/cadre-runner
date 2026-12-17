@@ -541,7 +541,7 @@ export interface Deck {
 export interface Notification {
   key: string;
   type: string;
-  /** needs you: "Your turn", "Run timed out", "Run interrupted", "Run failed", "Agent replied"; quiet: "Working on it" */
+  /** needs you: "Your turn", "Run timed out", "Run interrupted", "Run failed"; quiet: "Working on it" */
   label: string;
   /** needs the driver: the only rows that count and chime (runnerlib/notifications.py classify) */
   actionable: boolean;

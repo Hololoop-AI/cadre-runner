@@ -241,13 +241,12 @@ needs to bother itself with notifications?" So:
   or after the page's last change, less 2 s (the page server logs the last
   write up to ~0.3 s after the stamp), unanswered since ("Your turn", or
   for a failed turn what its log says happened: "Run timed out", "Run
-  interrupted" or "Run failed"; timed when the turn ended); or an agent's
-  reply in a page's chat. A failed turn is also `problem`: a warning icon,
+  interrupted" or "Run failed"; timed when the turn ended). A failed turn is also `problem`: a warning icon,
   the warning colour on the badge, and its own chime (the driver, 19 Nov
   2026: "a failure should get a special chime and possibly an icon"). *Working* (listed quietly): the task has a turn in
   flight in the runner's registry ("Working on it", timed from your answer
   or the agent's first write since, so rewrites mid-turn never move it).
-  *Not listed*: side pages no dialogue owns, an earlier round's page, and a
+  *Not listed*: a page's chat (see below), side pages no dialogue owns, an earlier round's page, and a
   page you answered that the agent has neither started on nor written since.
   The browser remembers which rows it chimed for by page and time, so a turn
   that ended earlier than a row already rung still rings once. On blue, 24 h
@@ -262,6 +261,15 @@ needs to bother itself with notifications?" So:
   pass, a tab that cannot play leaves the chime to one that can. The sound
   is woken on every gesture and every return to the tab, for the life of the
   page (`src/ui/chime.ts`).
+- **A page's chat is never news** (the driver's call, 17 Dec 2026: replies
+  "come in quickly, there's no practical use for issuing a notification on
+  other pages, it just creates noise and teaches the user to ignore Cadre
+  notifications"). An agent's reply in a page's chat (`page.agent_reply`)
+  is not a bell event, and the runner's chat turn (stage `chat`) is neither
+  a turn coming back nor work in flight. A chat turn's own writes to its
+  page are not listed either, unless the page still has a returned round you
+  have not answered, which keeps its row at the time that round ended. Until
+  17 Dec a reply was a *needs you* row, "Agent replied".
 - **The page you are on:** the bell's menu leaves out the page the frame
   shows (the page shows its own new version), but that page's news still
   chimes, so waiting on an agent in its own page rings when it answers.
