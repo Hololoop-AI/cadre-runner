@@ -13,6 +13,7 @@ page is and whether it is still open.
 """
 
 from . import costs
+from .conversations import page_rank
 
 # One row per view, in the order the view picker offers them.
 VIEWS = {
@@ -42,13 +43,14 @@ def last_returned(entries: list[dict]) -> dict:
 
 def pages_by_task(store: dict) -> dict:
     """{task id: its newest page's session meta} from sessions.json contents.
-    A task that wrote several pages links to the one opened last."""
+    A task that wrote several pages links to the one opened last; a thread
+    beside it never outranks it (conversations.page_rank)."""
     out = {}
     for artifact, meta in (store.items() if isinstance(store, dict) else ()):
         if not isinstance(meta, dict) or not meta.get("task") or not meta.get("path"):
             continue
         task = str(meta["task"])
-        if (meta.get("opened") or 0) >= (out.get(task, {}).get("opened") or 0):
+        if task not in out or page_rank(meta) >= page_rank(out[task]):
             out[task] = {**meta, "artifact": artifact}
     return out
 

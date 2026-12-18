@@ -56,6 +56,27 @@ def test_pages_by_task_links_the_newest_page_and_open_view_uses_it():
     assert [r["task"] for r in recent.rows(TURNS, OWNERS, pages, view="open")] == ["t-a"]
 
 
+def test_pages_by_task_never_lets_a_thread_outrank_its_dialogue_page():
+    # A thread opened beside round 1's page shares its task and opens later; the
+    # dialogue's page must stay the task's page (bug report c4fd14: Running now
+    # showed round 2 at work under "Thread: Can this be cleaner?").
+    dialogue = {"kind": "task", "task": "t-a", "path": "/session/k1", "key": "k1",
+                "opened": 1.0}
+    thread = {"kind": "thread", "task": "t-a", "path": "/session/k2", "key": "k2",
+              "opened": 2.0, "title": "Thread: Can this be cleaner?"}
+    for store in ({"/p.html": dialogue, "/t.html": thread},
+                  {"/t.html": thread, "/p.html": dialogue}):
+        assert recent.pages_by_task(store)["t-a"]["key"] == "k1"
+    # a newer round's page of the dialogue still wins over the older one
+    later = {**dialogue, "path": "/session/k3", "key": "k3", "opened": 3.0}
+    assert recent.pages_by_task({"/p.html": dialogue, "/t.html": thread,
+                                 "/p2.html": later})["t-a"]["key"] == "k3"
+    # a task whose only pages are side pages still has one: the newest of them
+    assert recent.pages_by_task({"/t.html": thread})["t-a"]["key"] == "k2"
+    study = {**thread, "kind": "study", "key": "k4", "opened": 0.5}
+    assert recent.pages_by_task({"/s.html": study, "/t.html": thread})["t-a"]["key"] == "k2"
+
+
 def test_search_matches_the_page_title_too():
     pages = {"t-b": {"task": "t-b", "path": "/session/k", "key": "k", "title": "Kitchen playbook"}}
     assert [r["task"] for r in recent.rows(TURNS, OWNERS, pages, q="kitchen")] == ["t-b"]

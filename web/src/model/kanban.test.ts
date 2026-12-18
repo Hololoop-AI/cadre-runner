@@ -60,6 +60,15 @@ describe("a card's runs", () => {
     expect(runs[2].href).toBe('/view/t1000000000000');
     expect([...runsOnCards({ ...BOARD, cards: [c] })].sort()).toEqual(['gone', 't1', 't2', 't3']);
   });
+  it('are titled and linked by their own page, never by a thread opened beside it later', () => {
+    const page = sf('t1', 5, 'The chime diagnosis');
+    const thread = { ...sf('t1', 9, 'Thread: Can this be cleaner?'), path: '/session/dd45c28c5dfb5035', kind: 'thread' };
+    const withThread = { ...fleet, snap: { surfaces: [page, thread] } } as unknown as Fleet;
+    const [run] = cardRuns({ ...card('ffffff', 'doing'), runs: ['t1'] }, withThread);
+    expect([run.title, run.href]).toEqual(['The chime diagnosis', '/view/t1000000000000']);
+    const onlyThread = { ...fleet, snap: { surfaces: [thread] } } as unknown as Fleet;
+    expect(cardRuns({ ...card('ffffff', 'doing'), runs: ['t1'] }, onlyThread)[0].title).toBe('Thread: Can this be cleaner?');
+  });
   it('leave out the run that parked the idea: where a card came from is not work on it', () => {
     const parked = { ...card('eeeeee', 'backlog'), item: 't3', by: 't3' };
     expect(cardRuns(parked, fleet)).toEqual([]);

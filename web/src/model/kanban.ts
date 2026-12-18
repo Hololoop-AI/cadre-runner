@@ -2,7 +2,7 @@
 // screen can draw a drag at once, before the server's answer comes back.
 
 import { s as str, taskLabel, treeHref, viewHref } from './format';
-import { statusOf } from './conversations';
+import { byPageRank, statusOf } from './conversations';
 import { answered } from './items';
 import type { Fleet, Kanban, KanbanCard, Surface } from './payload';
 
@@ -110,7 +110,8 @@ export function cardRuns(card: KanbanCard, fleet: Fleet): CardRun[] {
   const statuses = fleet.statuses || {};
   const out: CardRun[] = [];
   for (const key of keys) {
-    const mine = pages.filter((sf) => sf.task === key).sort((x, y) => Number(y.opened || 0) - Number(x.opened || 0));
+    // the run's own page leads; a thread opened beside it later never does
+    const mine = pages.filter((sf) => sf.task === key).sort(byPageRank);
     const node = tree[key];
     if (!mine.length && !node) continue;
     const head = mine[0];
